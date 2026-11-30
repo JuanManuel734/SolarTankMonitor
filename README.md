@@ -7,6 +7,13 @@ Instituto Tecnológico de Tlajomulco, Ingeniería en Sistemas Computacionales.
 
 ## Guía rápida para revisar el proyecto
 
+**Novedades de la versión 2.2.1**
+- Se corrigió que el ESP32 dejara de responder al entrar en reposo. Ahora el CPU trabaja fijo a 80 MHz desde el arranque y en reposo solo deja de leer los sensores (ver [2. Modo de reposo](#2-modo-de-reposo)).
+- Mejor detección del sensor de temperatura desconectado o en corto: en vez de mostrar una temperatura falsa (≈ -26 °C), la lectura queda como "sin dato".
+- El reposo automático sigue funcionando después de ~25 días encendido (desbordamiento de `millis()`).
+- El JSON de `/status` ya no se rompe si el nombre de la red Wi-Fi tiene comillas o `\`.
+- Guía de uso de la app y de las páginas web: `Guia_Uso_App_y_Web.pdf`.
+
 **Novedades de la versión 2.2.0**
 - Páginas web servidas por el ESP32, con el mismo diseño visual que el portal de los compañeros: Inicio, Monitor, Calibración, Energía y WiFi (ver [4. Páginas web](#4-páginas-web)).
 - Modo de reposo seguro: en reposo el CPU baja a 80 MHz y el Wi-Fi sigue encendido, así que el ESP32 siempre responde (ver [2. Modo de reposo](#2-modo-de-reposo)).
@@ -17,11 +24,11 @@ Instituto Tecnológico de Tlajomulco, Ingeniería en Sistemas Computacionales.
 
 **1. Descargar**
 1. En esta página, presiona el botón verde **Code → Download ZIP** y descomprime el archivo.
-2. Usa la carpeta `SolarTankMonitor/` **completa**: contiene `SolarTankMonitor.ino` y `paginas_web.h`, y los dos deben quedar juntos en la misma carpeta. Si solo se descarga el `.ino`, no compila.
+2. Usa la carpeta `SolarTankMonitor_v2_2_1/` **completa**: contiene `SolarTankMonitor_v2_2_1.ino` y `paginas_web.h`, y los dos deben quedar juntos en la misma carpeta. Si solo se descarga el `.ino`, no compila.
 
 **2. Cargar el firmware al ESP32**
 1. En Arduino IDE 2, instala el soporte para **esp32 (Espressif Systems)** y la librería **WiFiManager (tzapu)**.
-2. Abre `SolarTankMonitor/SolarTankMonitor.ino`. Deben aparecer dos pestañas: el `.ino` y `paginas_web.h`.
+2. Abre `SolarTankMonitor_v2_2_1/SolarTankMonitor_v2_2_1.ino`. Deben aparecer dos pestañas: el `.ino` y `paginas_web.h`.
 3. Elige la placa **ESP32 Dev Module** y el puerto **COMx**, y presiona **Subir**.
 4. Conéctate a la red **SolarTank-Config** (contraseña `12345678`), abre `http://192.168.4.1` y elige la red Wi-Fi.
 
@@ -42,8 +49,8 @@ Más detalles en [7. App](#7-app-rad-studio-multi-device-application).
 ## Estructura del repositorio
 
 ```
-SolarTankMonitor/
-├── SolarTankMonitor.ino        Firmware del ESP32 (lectura, API JSON, reposo, servidor web)
+SolarTankMonitor_v2_2_1/
+├── SolarTankMonitor_v2_2_1.ino Firmware del ESP32 v2.2.1 (lectura, API JSON, reposo, servidor web)
 └── paginas_web.h               HTML/CSS/JS de las páginas web (se compila junto con el .ino)
 app/
 ├── MonitorCalentador.dpr/.dproj  Proyecto Delphi (Multi-Device Application)
@@ -52,6 +59,8 @@ app/
 ├── widget/                       Widget de Android: código Java, .jar compilado y recursos (res/)
 └── AndroidManifest.template.xml  Plantilla del manifiesto (permite HTTP en red local)
 Monitor tanque solar.apk         App compilada para Android (incluye el widget)
+Guia_Uso_App_y_Web.pdf           Guía de uso de la app y de las páginas web
+Guia_Cambio_IP_ESP32.pdf         Guía para cambiar la IP del ESP32
 ```
 
 ## Conexiones
@@ -93,12 +102,13 @@ En *deep sleep* el radio Wi-Fi se apaga, así que el ESP32 ya no podría recibir
 
 | Estado | CPU | Wi-Fi | Lectura de sensores |
 |---|---|---|---|
-| ACTIVO | 240 MHz | Siempre encendido (`WIFI_PS_NONE`) | Al recibir peticiones |
-| REPOSO | 80 MHz | Siempre encendido (`WIFI_PS_NONE`) | No lee |
+| ACTIVO | 80 MHz (fijo) | Siempre encendido (`WIFI_PS_NONE`) | Al recibir peticiones |
+| REPOSO | 80 MHz (fijo) | Siempre encendido (`WIFI_PS_NONE`) | No lee |
 
 - **Cuándo entra en reposo:** tras 60 s sin peticiones (`IDLE_TIMEOUT_MS`), o con `/sleep`.
 - **Cómo se despierta:** con **cualquier petición HTTP**. Se atiende de inmediato porque el Wi-Fi nunca se apaga. Con `/wake?min=N` además se mantiene activo N minutos.
-- **Por qué no se usa modem sleep ni light sleep:** se probó apagar el radio entre beacons y el ESP32 dejaba de responder bien a las páginas web. Por eso solo se reduce la frecuencia del CPU.
+- **Por qué no se usa modem sleep ni light sleep:** se probó apagar el radio entre beacons y el ESP32 dejaba de responder bien a las páginas web. Por eso el Wi-Fi se queda siempre encendido.
+- **Por qué el CPU ya no cambia de frecuencia (v2.2.1):** en la v2.2.0 el CPU bajaba de 240 a 80 MHz con `setCpuFrequencyMhz()` con el Wi-Fi encendido, y el ESP32 dejaba de responder después de entrar en reposo. Ahora se fija a 80 MHz una sola vez en `setup()`, antes de iniciar el Wi-Fi (`CPU_FREQ_MHZ`), y el reposo solo deja de leer los sensores.
 
 ## 3. API JSON del ESP32
 
@@ -147,7 +157,7 @@ Se abren desde un navegador **en la misma red** que el ESP32, en `http://<IP del
 3. En *Herramientas > Administrar bibliotecas*, instala **WiFiManager** (tzapu).
 
 **Cargar:**
-1. Abre `SolarTankMonitor/SolarTankMonitor.ino`. Deben aparecer dos pestañas: el `.ino` y `paginas_web.h`. La carpeta y el `.ino` deben llamarse igual.
+1. Abre `SolarTankMonitor_v2_2_1/SolarTankMonitor_v2_2_1.ino`. Deben aparecer dos pestañas: el `.ino` y `paginas_web.h`. La carpeta y el `.ino` deben llamarse igual.
 2. Elige la placa **ESP32 Dev Module** y el puerto **COMx**, y presiona **Subir**. Si se queda en "Connecting…", mantén presionado **BOOT**.
 
 **Primer arranque:**
