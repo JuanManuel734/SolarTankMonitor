@@ -15,6 +15,13 @@
      completamente activo para que HTTP siempre pueda despertarlo.
    - No utiliza Light Sleep ni Modem Sleep, evitando perder accesibilidad
      desde el navegador o la app Delphi.
+   - ALEXA (v2.3.0) a través de Sinric Pro: el calentador aparece en Alexa
+     como sensor de temperatura y, si se configura, como sensor de
+     contacto "nivel bajo". Las claves NO van en el código: se capturan en
+     la página /alexa y se guardan en la memoria del ESP32 (NVS).
+   - Ajuste de temperatura de un punto (v2.3.0): en /calibracion se
+     escribe lo que marca un termómetro de referencia y se guarda la
+     corrección (offset) en la NVS.
 
    Páginas web (todas despiertan al ESP32):
      GET /             -> Inicio: información del ESP32 y menú
@@ -22,18 +29,43 @@
      GET /calibracion  -> Calibración de vacío y lleno
      GET /energia      -> Estado de reposo, despertar y dormir
      GET /wifi         -> Estado de la red y cambio de red
+     GET /alexa        -> Conexión con Alexa (claves de Sinric Pro)
 
    Endpoints JSON:
      GET /data                    -> lecturas de sensores en JSON (despierta)
+     GET /data?pasivo=1           -> igual, pero NO despierta (puente de Tuya)
      GET /status                  -> estado del equipo en JSON (despierta)
      GET /wake?min=5              -> mantenerlo despierto N minutos
      GET /sleep                   -> dormir inmediatamente
      GET /calibrate?point=empty   -> guarda ADC actual como "vacío"
      GET /calibrate?point=full    -> guarda ADC actual como "lleno"
      GET /calibrate?point=default -> restaura calibración por defecto
+     GET /calibrate?point=temp&ref=55.0 -> ajusta la temperatura a 55.0 °C
+     GET /calibrate?point=tempreset     -> quita el ajuste de temperatura
+     GET  /alexa/status           -> estado de la conexión con Alexa
+     POST /alexa/save             -> guarda las claves de Sinric Pro y reinicia
+     POST /alexa/clear            -> borra las claves de Sinric Pro y reinicia
      GET /resetwifi               -> borra la red guardada y reinicia
 
-   Librerías: WiFiManager (tzapu). Core ESP32 2.x o 3.x.
+   Librerías (Gestor de bibliotecas del IDE de Arduino):
+     - WiFiManager (tzapu) 2.0.x
+     - SinricPro (Sinric Pro) 5.x
+     - ArduinoJson (Benoit Blanchon) 7.x   <- la pide SinricPro
+     - WebSockets (Markus Sattler) 2.4 o mayor  <- la pide SinricPro
+   Placa: "ESP32 Dev Module" con el core esp32 de Espressif 3.x.
+   Esquema de particiones: "Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)"
+   (con Alexa el programa ya no cabe en el esquema por defecto de 1.2 MB).
+   Cambiar el esquema NO borra la calibración ni la red guardada.
+
+   Cambios de la v2.3.0 respecto a la v2.2.1:
+     - Integración con Alexa por medio de Sinric Pro (temperatura y aviso
+       de nivel bajo). Las lecturas para Alexa se toman cada 5 minutos y
+       NO cuentan como actividad: el ESP32 sigue entrando en reposo.
+     - Ajuste de temperatura de un punto contra un termómetro de referencia.
+     - /data agrega temperatureRaw (sin ajuste) y /status agrega tempOffset
+       y el estado de Alexa.
+     - /data?pasivo=1: lectura que no cuenta como actividad, para que el
+       puente de Tuya (segundo ESP32) pueda consultar sin impedir el reposo.
 
    Cambios de la v2.2.1 respecto a la v2.2.0:
      - Reposo: el ESP32 dejaba de responder a la app y a la web al entrar
@@ -61,7 +93,12 @@
 #include <math.h>
 #include "paginas_web.h"
 
-#define FW_VERSION "2.2.1"
+// Alexa (Sinric Pro). Las claves se capturan en la página /alexa.
+#include <SinricPro.h>
+#include <SinricProTemperaturesensor.h>
+#include <SinricProContactsensor.h>
+
+#define FW_VERSION "2.3.0"
 
 // =====================================================
 // PINES
@@ -111,6 +148,37 @@ const float TEMP_SHORT_VOLTAGE = 0.05;   // NTC en corto
 const float TEMP_OPEN_VOLTAGE  = 3.00;   // NTC desconectada
 const float TEMP_MIN_VALID_C   = -10.0;  // el agua del calentador no baja de aquí
 const float TEMP_MAX_VALID_C   = 120.0;
+
+// Ajuste de un punto contra un termómetro de referencia (se guarda en NVS).
+// Se limita a +/-15 °C: una diferencia mayor indica una falla de la sonda o
+// del cableado, no algo que deba "corregirse" con software.
+const float TEMP_OFFSET_MAX_C = 15.0;
+float tempOffset = 0.0;
+
+// =====================================================
+// ALEXA (SINRIC PRO)
+// =====================================================
+
+// Cada cuánto se mandan las lecturas a Alexa. Sinric Pro acepta como
+// máximo un evento de sensor por minuto; 5 minutos es suficiente para la
+// temperatura del agua y casi no consume energía.
+const unsigned long ALEXA_EVENT_MS       = 5UL * 60UL * 1000UL;
+const unsigned long ALEXA_FIRST_EVENT_MS = 15UL * 1000UL;   // tras conectarse
+const int DEFAULT_LOW_LEVEL_PCT = 25;   // por debajo de esto: "nivel bajo"
+
+String spAppKey;        // APP KEY de la cuenta de Sinric Pro (36 caracteres)
+String spAppSecret;     // APP SECRET (73 caracteres)
+String spTempId;        // ID del dispositivo "Temperature Sensor"
+String spLevelId;       // ID del dispositivo "Contact Sensor" (opcional)
+int    spLowLevel = DEFAULT_LOW_LEVEL_PCT;
+
+bool alexaEnabled = false;          // hay claves y SinricPro.begin() se llamó
+unsigned long alexaConnectedAt = 0; // millis() de la última conexión
+unsigned long alexaLastEventMs = 0;
+bool alexaFirstEventPending = false;
+float alexaLastTemp = NAN;          // última temperatura enviada
+int   alexaLastLevelLow = -1;       // -1 = aún no enviado, 0 = normal, 1 = bajo
+unsigned long restartAtMs = 0;      // reinicio programado (0 = ninguno)
 
 // =====================================================
 // REPOSO
@@ -205,7 +273,8 @@ float filteredLevelPercent(float raw) {
 // Circuito: 3V3 -- 10k -- GPIO35 -- NTC -- GND
 // =====================================================
 
-float readWaterTemperature() {
+// Temperatura tal como la mide la sonda (sin ajuste)
+float readWaterTemperatureRaw() {
   int mv[TEMP_SAMPLES];
   for (int i = 0; i < TEMP_SAMPLES; i++) {
     mv[i] = analogReadMilliVolts(temperaturePin);
@@ -229,6 +298,15 @@ float readWaterTemperature() {
   float celsius = (1.0 / inverseKelvin) - 273.15;
   if (celsius < TEMP_MIN_VALID_C || celsius > TEMP_MAX_VALID_C) return NAN;
   return celsius;
+}
+
+// Temperatura con el ajuste de un punto aplicado
+float applyTempOffset(float raw) {
+  return isnan(raw) ? NAN : raw + tempOffset;
+}
+
+float readWaterTemperature() {
+  return applyTempOffset(readWaterTemperatureRaw());
 }
 
 // =====================================================
@@ -344,13 +422,16 @@ String mdnsHost() {
 }
 
 void handleData() {
-  registerActivity();
+  // /data?pasivo=1 lee los sensores SIN contar como actividad: lo usa el
+  // puente de Tuya para consultar periódicamente sin impedir el reposo.
+  if (!server.hasArg("pasivo")) registerActivity();
 
   int adc = readWaterLevelADC();
   float voltage = adcToVoltage(adc);
   float raw = rawLevelPercent(adc);
   float level = filteredLevelPercent(raw);
-  float temp = readWaterTemperature();
+  float tempRaw = readWaterTemperatureRaw();
+  float temp = applyTempOffset(tempRaw);
 
   String json = "{";
   json += "\"adc\":" + String(adc) + ",";
@@ -358,6 +439,7 @@ void handleData() {
   json += "\"level\":" + jsonFloat(level, 2) + ",";
   json += "\"levelRaw\":" + jsonFloat(raw, 2) + ",";
   json += "\"temperatureC\":" + jsonFloat(temp, 2) + ",";
+  json += "\"temperatureRaw\":" + jsonFloat(tempRaw, 2) + ",";
   json += "\"state\":\"" + String(stateName()) + "\",";
   json += "\"awakeRemaining\":" + String(awakeRemainingSeconds()) + ",";
   json += "\"uptime\":" + String(millis() / 1000UL);
@@ -385,6 +467,9 @@ void handleStatus() {
   json += "\"rssi\":" + String(WiFi.RSSI()) + ",";
   json += "\"emptyAdc\":" + String(emptyAdc) + ",";
   json += "\"fullAdc\":" + String(fullAdc) + ",";
+  json += "\"tempOffset\":" + String(tempOffset, 2) + ",";
+  json += "\"alexaConfigured\":" + String(alexaEnabled ? "true" : "false") + ",";
+  json += "\"alexaConnected\":" + String(alexaEnabled && SinricPro.isConnected() ? "true" : "false") + ",";
   json += "\"uptime\":" + String(millis() / 1000UL);
   json += "}";
 
@@ -416,6 +501,36 @@ void handleCalibrate() {
   registerActivity();
 
   String point = server.arg("point");
+
+  // ----- Ajuste de temperatura (no toca la calibración del nivel) -----
+  if (point == "temp" || point == "tempreset") {
+    float raw = readWaterTemperatureRaw();
+    if (point == "tempreset") {
+      tempOffset = 0.0;
+    } else {
+      if (isnan(raw)) {
+        sendJson(400, "{\"ok\":false,\"error\":\"La sonda de temperatura no da una lectura valida\"}");
+        return;
+      }
+      float ref = server.arg("ref").toFloat();
+      if (!server.hasArg("ref") || ref < 0.0 || ref > 100.0) {
+        sendJson(400, "{\"ok\":false,\"error\":\"Escribe la temperatura del termometro (0 a 100 C)\"}");
+        return;
+      }
+      float off = ref - raw;
+      if (fabsf(off) > TEMP_OFFSET_MAX_C) {
+        sendJson(400, "{\"ok\":false,\"error\":\"La diferencia es mayor a 15 C: revisa la sonda y el cableado antes de ajustar\"}");
+        return;
+      }
+      tempOffset = off;
+    }
+    prefs.putFloat("tempOffset", tempOffset);
+    sendJson(200, "{\"ok\":true,\"tempOffset\":" + String(tempOffset, 2) +
+                  ",\"temperatureRaw\":" + jsonFloat(raw, 2) +
+                  ",\"temperatureC\":" + jsonFloat(applyTempOffset(raw), 2) + "}");
+    return;
+  }
+
   int adc = readWaterLevelADC();
 
   if (point == "empty") {
@@ -439,7 +554,7 @@ void handleCalibrate() {
     prefs.putInt("emptyAdc", emptyAdc);
     prefs.putInt("fullAdc", fullAdc);
   } else {
-    sendJson(400, "{\"ok\":false,\"error\":\"Use point=empty, full o default\"}");
+    sendJson(400, "{\"ok\":false,\"error\":\"Use point=empty, full, default, temp o tempreset\"}");
     return;
   }
 
@@ -452,6 +567,186 @@ void handleResetWifi() {
   delay(500);
   wm.resetSettings();
   ESP.restart();
+}
+
+// =====================================================
+// ALEXA (SINRIC PRO)
+// =====================================================
+//
+// Sinric Pro es el puente entre Alexa y el ESP32: el ESP32 abre una
+// conexión segura (WebSocket) hacia ws.sinric.pro y por ahí manda las
+// lecturas. No hay que abrir puertos en el router.
+//
+//  - Dispositivo 1, "Temperature Sensor": la temperatura del agua.
+//    "Alexa, ¿cuál es la temperatura del calentador?"
+//  - Dispositivo 2 (opcional), "Contact Sensor": nivel de agua.
+//    Cerrado = nivel normal; Abierto = nivel bajo (menor a spLowLevel %).
+//    Sirve para crear una rutina de Alexa que avise cuando baja el nivel.
+//
+// Las lecturas para Alexa NO llaman a registerActivity(): el ESP32 sigue
+// entrando en reposo aunque esté conectado a Sinric Pro.
+
+void alexaSendReadings(bool force) {
+  if (!alexaEnabled || !SinricPro.isConnected()) return;
+
+  if (spTempId.length()) {
+    float t = readWaterTemperature();
+    if (!isnan(t)) {
+      SinricProTemperaturesensor &sensor = SinricPro[spTempId];
+      if (sensor.sendTemperatureEvent(t)) {   // sin humedad
+        alexaLastTemp = t;
+        Serial.printf("[ALEXA] Temperatura enviada: %.1f C\n", t);
+      }
+    }
+  }
+
+  if (spLevelId.length()) {
+    int adc = readWaterLevelADC();
+    float level = filteredLevelPercent(rawLevelPercent(adc));
+    if (!isnan(level)) {
+      int low = level < spLowLevel ? 1 : 0;
+      if (force || low != alexaLastLevelLow) {
+        SinricProContactsensor &contact = SinricPro[spLevelId];
+        // detected = true -> "cerrado" (nivel normal)
+        if (contact.sendContactEvent(low == 0)) {
+          alexaLastLevelLow = low;
+          Serial.printf("[ALEXA] Nivel %.0f %% -> %s\n", level, low ? "BAJO" : "normal");
+        }
+      }
+    }
+  }
+  alexaLastEventMs = millis();
+}
+
+void alexaHandle() {
+  if (!alexaEnabled) return;
+  SinricPro.handle();
+
+  unsigned long now = millis();
+  if (alexaFirstEventPending && SinricPro.isConnected() &&
+      now - alexaConnectedAt >= ALEXA_FIRST_EVENT_MS) {
+    alexaFirstEventPending = false;
+    alexaSendReadings(true);
+  } else if (SinricPro.isConnected() && now - alexaLastEventMs >= ALEXA_EVENT_MS) {
+    alexaSendReadings(false);
+  }
+}
+
+// Lee un texto de la NVS sin llenar el Monitor serie de avisos si la
+// clave todavía no existe (primer arranque o sin Alexa).
+String prefString(const char* key) {
+  return prefs.isKey(key) ? prefs.getString(key, "") : String("");
+}
+
+void setupAlexa() {
+  spAppKey    = prefString("spAppKey");
+  spAppSecret = prefString("spSecret");
+  spTempId    = prefString("spTempId");
+  spLevelId   = prefString("spLevelId");
+  spLowLevel  = prefs.isKey("spLowLevel") ? prefs.getInt("spLowLevel", DEFAULT_LOW_LEVEL_PCT)
+                                          : DEFAULT_LOW_LEVEL_PCT;
+
+  if (spAppKey.length() != 36 || spAppSecret.length() != 73 ||
+      (spTempId.length() == 0 && spLevelId.length() == 0)) {
+    Serial.println("[ALEXA] Sin claves de Sinric Pro: configuralas en /alexa");
+    return;
+  }
+
+  // Crear los dispositivos en la librería antes de begin()
+  if (spTempId.length())  { SinricProTemperaturesensor &s = SinricPro[spTempId]; (void)s; }
+  if (spLevelId.length()) { SinricProContactsensor &c = SinricPro[spLevelId]; (void)c; }
+
+  SinricPro.onConnected([]() {
+    Serial.println("[ALEXA] Conectado a Sinric Pro (Alexa lista)");
+    alexaConnectedAt = millis();
+    alexaFirstEventPending = true;
+  });
+  SinricPro.onDisconnected([]() {
+    Serial.println("[ALEXA] Desconectado de Sinric Pro");
+  });
+
+  SinricPro.begin(spAppKey, spAppSecret);
+  alexaEnabled = true;
+  Serial.println("[ALEXA] Conectando con Sinric Pro...");
+}
+
+// Muestra solo el inicio de una clave, nunca completa
+String maskKey(const String& k) {
+  if (k.length() < 8) return "";
+  return k.substring(0, 8) + "...";
+}
+
+void handleAlexaStatus() {
+  registerActivity();
+  String json = "{";
+  json += "\"configured\":" + String(alexaEnabled ? "true" : "false") + ",";
+  json += "\"connected\":" + String(alexaEnabled && SinricPro.isConnected() ? "true" : "false") + ",";
+  json += "\"appKey\":\"" + jsonEscape(maskKey(spAppKey)) + "\",";
+  json += "\"hasSecret\":" + String(spAppSecret.length() == 73 ? "true" : "false") + ",";
+  json += "\"tempId\":\"" + jsonEscape(spTempId) + "\",";
+  json += "\"levelId\":\"" + jsonEscape(spLevelId) + "\",";
+  json += "\"lowLevel\":" + String(spLowLevel) + ",";
+  json += "\"lastTemp\":" + jsonFloat(alexaLastTemp, 1) + ",";
+  json += "\"levelLow\":" + String(alexaLastLevelLow) + ",";
+  json += "\"lastEventAgo\":" + String(alexaLastEventMs ? (millis() - alexaLastEventMs) / 1000UL : 0);
+  json += "}";
+  sendJson(200, json);
+}
+
+bool soloHexadecimal(const String& s) {
+  for (size_t i = 0; i < s.length(); i++) if (!isxdigit((unsigned char)s[i])) return false;
+  return true;
+}
+
+void handleAlexaSave() {
+  registerActivity();
+  String key    = server.arg("appKey");    key.trim();
+  String secret = server.arg("appSecret"); secret.trim();
+  String tempId = server.arg("tempId");    tempId.trim();
+  String lvlId  = server.arg("levelId");   lvlId.trim();
+  int low = server.hasArg("lowLevel") ? server.arg("lowLevel").toInt() : spLowLevel;
+
+  // Campos vacíos = conservar lo que ya estaba guardado
+  if (key.length() == 0)    key = spAppKey;
+  if (secret.length() == 0) secret = spAppSecret;
+
+  String error;
+  if (key.length() != 36 || key.charAt(8) != '-' || key.charAt(23) != '-')
+    error = "El APP KEY debe tener 36 caracteres (formato xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)";
+  else if (secret.length() != 73 || secret.charAt(36) != '-')
+    error = "El APP SECRET debe tener 73 caracteres";
+  else if (tempId.length() == 0 && lvlId.length() == 0)
+    error = "Escribe al menos el ID del sensor de temperatura";
+  else if ((tempId.length() && (tempId.length() != 24 || !soloHexadecimal(tempId))) ||
+           (lvlId.length()  && (lvlId.length()  != 24 || !soloHexadecimal(lvlId))))
+    error = "Los ID de dispositivo tienen 24 caracteres (0-9, a-f)";
+  else if (low < 5 || low > 95)
+    error = "El nivel bajo debe estar entre 5 y 95 %";
+
+  if (error.length()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"" + jsonEscape(error) + "\"}");
+    return;
+  }
+
+  prefs.putString("spAppKey", key);
+  prefs.putString("spSecret", secret);
+  prefs.putString("spTempId", tempId);
+  prefs.putString("spLevelId", lvlId);
+  prefs.putInt("spLowLevel", low);
+
+  sendJson(200, "{\"ok\":true,\"msg\":\"Claves guardadas. El ESP32 se reinicia para conectarse con Alexa.\"}");
+  restartAtMs = millis() + 1500;   // reiniciar después de responder
+}
+
+void handleAlexaClear() {
+  registerActivity();
+  prefs.remove("spAppKey");
+  prefs.remove("spSecret");
+  prefs.remove("spTempId");
+  prefs.remove("spLevelId");
+  prefs.remove("spLowLevel");
+  sendJson(200, "{\"ok\":true,\"msg\":\"Claves borradas. El ESP32 se reinicia sin Alexa.\"}");
+  restartAtMs = millis() + 1500;
 }
 
 // =====================================================
@@ -503,6 +798,10 @@ void handlePaginaWifi() {
   enviarPagina("Configuración WiFi", "Configuración WiFi", WEB_WIFI);
 }
 
+void handlePaginaAlexa() {
+  enviarPagina("Alexa", "Conexión con Alexa", WEB_ALEXA);
+}
+
 void handleNotFound() {
   registerActivity();
   sendJson(404, "{\"ok\":false,\"error\":\"Ruta no encontrada\"}");
@@ -537,7 +836,9 @@ void setup() {
   prefs.begin("calentador", false);
   emptyAdc = prefs.getInt("emptyAdc", DEFAULT_EMPTY_ADC);
   fullAdc  = prefs.getInt("fullAdc", DEFAULT_FULL_ADC);
-  Serial.printf("Calibracion: vacio=%d lleno=%d\n", emptyAdc, fullAdc);
+  tempOffset = prefs.isKey("tempOffset") ? prefs.getFloat("tempOffset", 0.0) : 0.0;
+  if (isnan(tempOffset) || fabsf(tempOffset) > TEMP_OFFSET_MAX_C) tempOffset = 0.0;
+  Serial.printf("Calibracion: vacio=%d lleno=%d ajusteTemp=%.2f C\n", emptyAdc, fullAdc, tempOffset);
 
   // ---------------- Wi-Fi ----------------
   WiFi.mode(WIFI_STA);
@@ -581,6 +882,7 @@ void setup() {
   server.on("/calibracion", handlePaginaCalibracion);
   server.on("/energia", handlePaginaEnergia);
   server.on("/wifi", handlePaginaWifi);
+  server.on("/alexa", HTTP_GET, handlePaginaAlexa);
   // API JSON (app Delphi y páginas web)
   server.on("/data", handleData);
   server.on("/status", handleStatus);
@@ -588,6 +890,9 @@ void setup() {
   server.on("/sleep", handleSleep);
   server.on("/calibrate", handleCalibrate);
   server.on("/resetwifi", handleResetWifi);
+  server.on("/alexa/status", HTTP_GET, handleAlexaStatus);
+  server.on("/alexa/save", HTTP_POST, handleAlexaSave);
+  server.on("/alexa/clear", HTTP_POST, handleAlexaClear);
   server.onNotFound(handleNotFound);
   server.begin();
   Serial.println("Servidor iniciado: abre http://" + WiFi.localIP().toString() + " o http://" + mdnsHost());
@@ -597,6 +902,9 @@ void setup() {
   esp_wifi_set_ps(WIFI_PS_NONE);
   Serial.printf("Ahorro seguro: CPU fija a %u MHz, Wi-Fi siempre activo.\n",
                 (unsigned)getCpuFrequencyMhz());
+
+  // Alexa (solo si ya hay claves guardadas en /alexa)
+  setupAlexa();
 
   lastActivityMs = millis();
   enterActive();
@@ -611,7 +919,18 @@ void loop() {
   // cuando el equipo está en reposo.
   server.handleClient();
 
+  // Alexa: mantiene la conexión con Sinric Pro y manda las lecturas.
+  // No cuenta como actividad, así que no impide el reposo.
+  alexaHandle();
+
   unsigned long now = millis();
+
+  // Reinicio pedido desde /alexa (se deja tiempo para enviar la respuesta)
+  if (restartAtMs && (long)(now - restartAtMs) >= 0) {
+    Serial.println("Reiniciando para aplicar la configuracion de Alexa...");
+    delay(100);
+    ESP.restart();
+  }
 
   if (powerState == STATE_ACTIVE) {
     bool idle = (now - lastActivityMs) > IDLE_TIMEOUT_MS;

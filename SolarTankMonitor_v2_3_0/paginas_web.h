@@ -47,17 +47,22 @@ input{width:100%;padding:12px;margin-top:8px;box-sizing:border-box;border-radius
 .nota{color:#666;}
 canvas{width:100%;height:160px;background:#fafafa;border:1px solid #eee;border-radius:8px;}
 @media(max-width:900px){.grid-superior{grid-template-columns:1fr;}}
+.menu{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px;}
+.menu a{flex:1 1 15%;}
+.menu button{margin-top:0;padding:12px 4px;}
+@media(max-width:600px){.menu a{flex:1 1 30%;}th,td{white-space:normal;}}
 </style>)HTML";
 
 // ---------------------------------------------------------------------
 // Menú superior (igual al de los compañeros)
 // ---------------------------------------------------------------------
-const char WEB_MENU[] PROGMEM = R"HTML(<div style='margin-bottom:20px;'>
-<a href='/'><button style='width:19%;padding:12px;'>Inicio</button></a>
-<a href='/monitor'><button style='width:19%;padding:12px;'>Monitor</button></a>
-<a href='/calibracion'><button style='width:19%;padding:12px;'>Calibración</button></a>
-<a href='/energia'><button style='width:19%;padding:12px;'>Energía</button></a>
-<a href='/wifi'><button style='width:19%;padding:12px;'>WiFi</button></a>
+const char WEB_MENU[] PROGMEM = R"HTML(<div class='menu'>
+<a href='/'><button>Inicio</button></a>
+<a href='/monitor'><button>Monitor</button></a>
+<a href='/calibracion'><button>Calibración</button></a>
+<a href='/energia'><button>Energía</button></a>
+<a href='/wifi'><button>WiFi</button></a>
+<a href='/alexa'><button>Alexa</button></a>
 </div>)HTML";
 
 // ---------------------------------------------------------------------
@@ -78,6 +83,10 @@ function modoTexto(m){
   if(m==='light')return 'Light sleep + Wi-Fi en ahorro';
   if(m==='modem')return 'Modem sleep + CPU a 80 MHz';
   return m||'--';
+}
+function alexaTexto(s){
+  if(!s.alexaConfigured)return '<span class="warn">NO CONFIGURADA</span>';
+  return s.alexaConnected?'<span class="ok">CONECTADA</span>':'<span class="bad">SIN CONEXIÓN</span>';
 }
 function estadoTexto(e){return e==='activo'?'<span class="ok">ACTIVO</span>':'<span class="warn">EN REPOSO</span>';}
 </script>)HTML";
@@ -103,6 +112,7 @@ const char WEB_INICIO[] PROGMEM = R"HTML(
 <a href='/calibracion'><button>Calibrar la sonda de nivel</button></a>
 <a href='/energia'><button>Modo de reposo (energía)</button></a>
 <a href='/wifi'><button>Configurar red WiFi</button></a>
+<a href='/alexa'><button>Conectar con Alexa</button></a>
 <a href='/data'><button>Ver JSON de los sensores</button></a>
 <a href='/status'><button>Ver JSON del ESP32</button></a>
 </div>
@@ -112,7 +122,8 @@ const char WEB_INICIO[] PROGMEM = R"HTML(
 WiFi: <span id='wifi' class='bad'>SIN DATOS</span><br><br>
 Energía: <span id='energia'>--</span><br><br>
 <b>Modo de reposo:</b> <span id='modo'>--</span><br>
-<b>Se dormirá en:</b> <span id='restante'>--</span>
+<b>Se dormirá en:</b> <span id='restante'>--</span><br><br>
+Alexa: <span id='alexa'>--</span>
 </div>
 
 <p style='text-align:center;color:#999;'>Monitor del calentador solar · Firmware <span id='fw2'>--</span></p>
@@ -127,6 +138,7 @@ async function cargar(){
     document.getElementById('energia').innerHTML=estadoTexto(s.state);
     txt('modo',modoTexto(s.sleepMode));
     txt('restante',s.state==='activo'?duracion(s.awakeRemaining)+' sin peticiones':'—');
+    document.getElementById('alexa').innerHTML=alexaTexto(s);
   }catch(e){console.error(e);}
 }
 window.addEventListener('load',cargar);
@@ -326,11 +338,32 @@ El nivel en porcentaje se calcula entre estos dos puntos. La calibración se gua
 <div id='mensaje'></div>
 </div>
 
+<div class='card'>
+<h2>Ajuste de la temperatura</h2>
+<p>Si la temperatura no coincide con la de un termómetro de referencia (por ejemplo, el termómetro de carátula del calentador),
+escribe lo que marca el termómetro y guarda el ajuste. El ESP32 recuerda la diferencia y la aplica a todas las lecturas.
+Hazlo con el agua caliente y estable, y con la sonda y el termómetro en el mismo punto.</p>
+<table>
+<tr><th>Dato</th><th>Valor</th></tr>
+<tr><td>Temperatura de la sonda (sin ajuste)</td><td id='tRaw'>--</td></tr>
+<tr><td>Ajuste guardado</td><td id='tOff'>--</td></tr>
+<tr><td>Temperatura mostrada</td><td id='tAjustada'>--</td></tr>
+</table>
+<label>Temperatura del termómetro de referencia (°C)</label>
+<input id='tRef' type='number' step='0.5' min='0' max='100' placeholder='Ejemplo: 55'>
+<button class='calibrar' type='button' onclick="ajustarTemp('temp')">Guardar ajuste de temperatura</button>
+<button class='danger' type='button' onclick="ajustarTemp('tempreset')">Quitar el ajuste</button>
+<div id='mensajeT' style='margin-top:15px;font-weight:bold;'></div>
+</div>
+
 <script>
 async function cargar(){
   try{
     const [s,d]=await Promise.all([api('/status'),api('/data')]);
     txt('vacio',s.emptyAdc);txt('lleno',s.fullAdc);txt('adcActual',d.adc);
+    const g=v=>v===null||v===undefined?'--':Number(v).toFixed(1)+' °C';
+    txt('tRaw',g(d.temperatureRaw));txt('tAjustada',g(d.temperatureC));
+    const o=Number(s.tempOffset||0);txt('tOff',(o>0?'+':'')+o.toFixed(1)+' °C');
     txt('nivelActual',Number(d.level).toFixed(1)+' % (sin filtro '+Number(d.levelRaw).toFixed(1)+' %)');
   }catch(e){console.error(e);}
 }
@@ -342,6 +375,22 @@ async function calibrar(punto,nombre){
   try{
     const r=await api('/calibrate?point='+punto);
     m.innerText='Calibración guardada: vacío = '+r.emptyAdc+', lleno = '+r.fullAdc;m.style.color='green';
+    cargar();
+  }catch(e){m.innerText=e.message;m.style.color='red';}
+}
+async function ajustarTemp(punto){
+  const m=document.getElementById('mensajeT');
+  let url='/calibrate?point='+punto;
+  if(punto==='temp'){
+    const r=parseFloat(document.getElementById('tRef').value);
+    if(isNaN(r)||r<0||r>100){m.innerText='Escribe la temperatura del termómetro (0 a 100 °C)';m.style.color='red';return;}
+    if(!confirm('¿Ajustar la temperatura para que marque '+r.toFixed(1)+' °C?'))return;
+    url+='&ref='+r;
+  }else if(!confirm('¿Quitar el ajuste de temperatura?'))return;
+  m.innerText='Guardando...';m.style.color='#555';
+  try{
+    const d=await api(url);
+    m.innerText='Ajuste guardado: '+(d.tempOffset>0?'+':'')+Number(d.tempOffset).toFixed(1)+' °C';m.style.color='green';
     cargar();
   }catch(e){m.innerText=e.message;m.style.color='red';}
 }
@@ -451,6 +500,90 @@ async function borrar(){
   const m=document.getElementById('mensaje');
   try{await api('/resetwifi');}catch(e){}
   m.innerText='Red borrada. Conéctate a SolarTank-Config y abre http://192.168.4.1';m.style.color='green';
+}
+window.addEventListener('load',cargar);
+</script>
+)HTML";
+
+// =====================================================================
+// PÁGINA: ALEXA  (/alexa)
+// =====================================================================
+const char WEB_ALEXA[] PROGMEM = R"HTML(
+<div class='card'>
+<h2>Estado</h2>
+<b>Alexa:</b> <span id='estado'>--</span><br><br>
+<b>APP KEY:</b> <span id='key'>--</span><br>
+<b>Sensor de temperatura (ID):</b> <span id='idT'>--</span><br>
+<b>Sensor de nivel bajo (ID):</b> <span id='idN'>--</span><br>
+<b>Última temperatura enviada:</b> <span id='ultT'>--</span><br>
+<b>Nivel:</b> <span id='ultN'>--</span>
+<button type='button' onclick='cargar()'>Actualizar estado</button>
+</div>
+
+<div class='card'>
+<h2>¿Cómo se conecta?</h2>
+<ol>
+<li>Crea una cuenta gratuita en <b>sinric.pro</b>.</li>
+<li>En <b>Devices &gt; Add Device</b> crea un dispositivo de tipo <b>Temperature Sensor</b> llamado <b>Calentador</b>.</li>
+<li>(Opcional) Crea otro de tipo <b>Contact Sensor</b> llamado <b>Nivel del calentador</b>: queda <i>cerrado</i> con el nivel normal y se <i>abre</i> cuando el nivel baja del porcentaje indicado abajo.</li>
+<li>En <b>Credentials</b> copia el <b>APP KEY</b> y el <b>APP SECRET</b>; en cada dispositivo copia su <b>Device ID</b>. Escríbelos aquí y guarda.</li>
+<li>En la app <b>Amazon Alexa</b>: <b>Más &gt; Skills y juegos</b>, busca <b>Sinric Pro</b>, actívala con tu cuenta de sinric.pro y di <b>"Alexa, descubre mis dispositivos"</b>.</li>
+</ol>
+<p class='nota'>Las claves se guardan solo en la memoria de este ESP32; no se muestran completas en ninguna página. El ESP32 manda la temperatura cada 5 minutos.</p>
+</div>
+
+<div class='card'>
+<h2>Claves de Sinric Pro</h2>
+<label>APP KEY</label>
+<input id='appKey' maxlength='36' placeholder='xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' autocomplete='off'>
+<label>APP SECRET</label>
+<input id='appSecret' type='password' maxlength='73' placeholder='(vacío = conservar el guardado)' autocomplete='off'>
+<label>Device ID del sensor de temperatura</label>
+<input id='tempId' maxlength='24' placeholder='24 caracteres' autocomplete='off'>
+<label>Device ID del sensor de nivel bajo (opcional)</label>
+<input id='levelId' maxlength='24' placeholder='24 caracteres' autocomplete='off'>
+<label>Avisar "nivel bajo" por debajo de (%)</label>
+<input id='lowLevel' type='number' min='5' max='95' value='25'>
+<button class='calibrar' type='button' onclick='guardar()'>Guardar y reiniciar</button>
+<button class='danger' type='button' onclick='borrar()'>Desconectar de Alexa (borrar claves)</button>
+<div id='mensaje'></div>
+</div>
+
+<script>
+async function cargar(){
+  try{
+    const a=await api('/alexa/status');
+    document.getElementById('estado').innerHTML=!a.configured?'<span class="warn">NO CONFIGURADA</span>':(a.connected?'<span class="ok">CONECTADA</span>':'<span class="bad">SIN CONEXIÓN</span>');
+    txt('key',a.appKey||'--');txt('idT',a.tempId||'--');txt('idN',a.levelId||'--');
+    txt('ultT',a.lastTemp===null?'--':Number(a.lastTemp).toFixed(1)+' °C (hace '+duracion(a.lastEventAgo)+')');
+    txt('ultN',a.levelLow===1?'BAJO':(a.levelLow===0?'normal':'--'));
+    document.getElementById('tempId').value=a.tempId||'';
+    document.getElementById('levelId').value=a.levelId||'';
+    document.getElementById('lowLevel').value=a.lowLevel||25;
+    if(a.hasSecret)document.getElementById('appKey').placeholder=(a.appKey||'')+' (vacío = conservar)';
+  }catch(e){console.error(e);}
+}
+async function enviar(url,datos){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(datos)});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+  return d;
+}
+async function guardar(){
+  const m=document.getElementById('mensaje');
+  const v=id=>document.getElementById(id).value.trim();
+  m.innerText='Guardando...';m.style.color='#555';
+  try{
+    const d=await enviar('/alexa/save',{appKey:v('appKey'),appSecret:v('appSecret'),tempId:v('tempId'),levelId:v('levelId'),lowLevel:v('lowLevel')});
+    m.innerText=d.msg+' Vuelve a abrir esta página en unos 20 segundos.';m.style.color='green';
+    document.getElementById('appSecret').value='';
+  }catch(e){m.innerText=e.message;m.style.color='red';}
+}
+async function borrar(){
+  if(!confirm('¿Borrar las claves de Sinric Pro? El calentador dejará de aparecer en Alexa.'))return;
+  const m=document.getElementById('mensaje');
+  try{const d=await enviar('/alexa/clear',{});m.innerText=d.msg;m.style.color='green';}
+  catch(e){m.innerText=e.message;m.style.color='red';}
 }
 window.addEventListener('load',cargar);
 </script>
