@@ -9,22 +9,23 @@
 // =====================================================================
 #pragma once
 
-// ID del producto (PID). En la Tuya Developer Platform: página del
-// producto, "Basic Information". Ejemplo: "kh0hig0fdtlzndvg"
-#define TUYA_PRODUCT_ID     "xxxxxxxxxxxxxxxx"
+// ID del producto (PID) "Calentador solar ESP32" en la Tuya Developer
+// Platform. No es secreto: identifica el tipo de producto, no al equipo.
+#define TUYA_PRODUCT_ID     "mb6pwuaddwdklhcz"
 
-// Licencia del dispositivo (una por ESP32). En el producto:
-// "License list". UUID = 20 caracteres, AuthKey = 32 caracteres.
+// Licencia del dispositivo (UNA POR ESP32; esta sí es secreta).
+// En la plataforma: Compras > lista de licencias (授权码清单).
+// UUID = 20 caracteres, AuthKey = 32 caracteres.
 #define TUYA_DEVICE_UUID    "uuidxxxxxxxxxxxxxxxx"
 #define TUYA_DEVICE_AUTHKEY "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 
-// Números (DP ID) de las funciones del producto. Están en la lista de
-// funciones del producto, columna "DP ID". 0 = no usar esa función.
-#define DPID_TEMP_AGUA      101   // Value, escala 1 (décimas de °C)
-#define DPID_NIVEL          102   // Value, escala 0 (%)
-#define DPID_NIVEL_BAJO     103   // Bool
-#define DPID_TEMP_ESTANDAR  0     // "Temperatura actual" de la categoría (si existe)
-#define ESCALA_TEMP_ESTANDAR 1    // escala de esa función: 1 = décimas, 0 = enteros
+// Números (DP ID) de las funciones del producto (columna "DP ID" de la
+// lista de funciones). 0 = no usar esa función.
+#define DPID_TEMP_ESTANDAR  1     // Temperature (temp_current), estándar de la categoría
+#define ESCALA_TEMP_ESTANDAR 1    // su escala: 1 = décimas de °C (56.3 °C se envía como 563)
+#define DPID_NIVEL          101   // nivel: Value 0-100, escala 0 (%)
+#define DPID_NIVEL_BAJO     102   // nivel_bajo: Bool
+#define DPID_TEMP_AGUA      0     // (no se usa; la temperatura va en la función estándar)
 
 // Dirección del ESP32 del calentador en la red local.
 // "calentador.local" funciona en la mayoría de los routers; si no,

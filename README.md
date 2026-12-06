@@ -289,19 +289,21 @@ Sinric Pro es un servicio gratuito (hasta 3 dispositivos) que funciona como puen
 Tuya no tiene una forma oficial de conectar el firmware del calentador (core de Espressif) a su app. Por eso se usa un **segundo ESP32** con el paquete oficial **Tuya Open**: se vincula con la app Smart Life y, cada 2 minutos, lee `http://calentador.local/data?pasivo=1` y publica los datos como funciones (DP) del producto de Tuya.
 
 **Producto en la Tuya Developer Platform (una vez, en iot.tuya.com):**
-1. *Create Product* → categoría **Temp & Humidity Sensor** → **TuyaOS** → **Custom Solution** → protocolo Wi-Fi.
-2. Funciones personalizadas (todas *Report Only*):
-   - `temp_agua`: Value, −10 a 120, escala 1 (décimas de °C), unidad °C
-   - `nivel`: Value, 0 a 100, escala 0, unidad %
-   - `nivel_bajo`: Bool
-3. Licencia (UUID y AuthKey): en el producto, reclamar los códigos de autorización gratuitos o comprar uno. **Una licencia por ESP32.**
+El producto ya está creado: **Calentador solar ESP32**, PID `mb6pwuaddwdklhcz` (el PID no es secreto y ya viene en la plantilla de configuración). Se hizo así:
+1. *Create Product* → categoría **Temp & Humidity Sensor** → **TuyaOS** → **Custom Solution** → protocolo **WiFi-Bluetooth**, alimentación estándar.
+2. Funciones (todas *Report Only*):
+   - DP 1 `temp_current` (estándar de la categoría): Value, escala 1 (décimas de °C), unidad °C. Ahí va la temperatura del agua
+   - DP 101 `nivel` (personalizada): Value, 0 a 100, escala 0, unidad %
+   - DP 102 `nivel_bajo` (personalizada): Bool
+3. Panel de la app: panel público gratuito "森林" de *Temp & Humidity Sensor U2*.
+4. Hardware: TuyaOS, módulo T5-E1 (solo para obtener licencias) y **2 códigos de autorización gratuitos**. La licencia (UUID y AuthKey) está en la lista de licencias de la cuenta. **Una licencia por ESP32; es secreta y no se sube al repositorio.**
 
 **Preparar Arduino IDE 2 para el puente:**
 1. En *Preferencias*, agrega la URL de placas `https://github.com/tuya/arduino-tuyaopen/releases/download/global/package_tuya_open_index.json`.
 2. En el Gestor de placas instala **Tuya Open** (probado con 1.2.6) y elige la placa **ESP32** (de Tuya Open, no la de Espressif).
 
 **Cargar:**
-1. En `PuenteTuya/`, copia `config_tuya.ejemplo.h` como **`config_tuya.h`** y llena el PID, la licencia y los números (DP ID) de las funciones. **No subas `config_tuya.h` al repositorio** (`.gitignore` ya lo excluye).
+1. En `PuenteTuya/`, copia `config_tuya.ejemplo.h` como **`config_tuya.h`** y escribe solo la **licencia** (UUID y AuthKey); el PID y los DP ya vienen llenos. **No subas `config_tuya.h` al repositorio** (`PuenteTuya/.gitignore` lo excluye).
 2. Abre `PuenteTuya/PuenteTuya.ino` y súbelo.
 3. En la app **Smart Life**, toca **+ > Agregar dispositivo**: con el Bluetooth del teléfono encendido debe aparecer el puente. Agrégalo con la red Wi-Fi (2.4 GHz) de la casa.
 4. El LED azul parpadea mientras espera el emparejamiento y queda encendido al conectarse. Mantener **BOOT** 3 s desvincula el puente para volver a emparejarlo.
