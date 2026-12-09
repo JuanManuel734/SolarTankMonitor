@@ -10,7 +10,7 @@ Instituto Tecnológico de Tlajomulco, Ingeniería en Sistemas Computacionales.
 **Novedades de la versión 2.3.0**
 - **Alexa** por medio de Sinric Pro: el calentador aparece como sensor de temperatura y, opcionalmente, como sensor de "nivel bajo". Las claves se escriben en la página nueva `/alexa` y se guardan en el ESP32; **no van en el código** (ver [8. Alexa](#8-alexa-sinric-pro)).
 - **Ajuste de temperatura** de un punto en la página Calibración: se escribe lo que marca el termómetro de referencia y el ESP32 guarda la corrección.
-- **Puente Tuya**: firmware para un segundo ESP32 que publica la temperatura y el nivel en la app Smart Life (ver [9. Puente Tuya](#9-puente-tuya-smart-life)).
+- **Puente Tuya**: firmware para un segundo ESP32 que publica la temperatura y el nivel en la app Smart Life (ver [9. Puente Tuya](#9-puente-tuya-smart-life)). Probado en Smart Life: la temperatura aparece como "Temperatura" y el nivel como "Humedad actual". El puente necesita la **IP** del calentador (no entiende `calentador.local`).
 - `/data?pasivo=1`: lectura que no cuenta como actividad, para que el puente pueda consultar sin impedir el reposo.
 - El menú de las páginas se acomoda en dos renglones en el celular y las tablas ya no se salen de la pantalla.
 - **Cambia la preparación del IDE**: core esp32 3.x, librerías SinricPro, ArduinoJson 7 y WebSockets, y esquema de particiones **Minimal SPIFFS** (ver [5. Cargar el firmware](#5-cargar-el-firmware)).
@@ -58,7 +58,7 @@ Más detalles en [7. App](#7-app-rad-studio-multi-device-application).
 
 **5. Alexa y Tuya**
 - **Alexa:** crea los dispositivos en sinric.pro y escribe sus claves en la página `/alexa` del ESP32 ([8. Alexa](#8-alexa-sinric-pro)).
-- **Tuya / Smart Life:** carga el firmware `PuenteTuya/` en un segundo ESP32 y agrégalo en la app Smart Life ([9. Puente Tuya](#9-puente-tuya-smart-life)).
+- **Tuya / Smart Life:** en un segundo ESP32 carga `PuenteTuya/` con la licencia y la **IP del calentador** en `config_tuya.h`, y agrégalo en la app Smart Life ([9. Puente Tuya](#9-puente-tuya-smart-life)).
 
 ## Estructura del repositorio
 
@@ -68,8 +68,10 @@ SolarTankMonitor_v2_3_0/
 └── paginas_web.h               HTML/CSS/JS de las páginas web (se compila junto con el .ino)
 PuenteTuya/
 ├── PuenteTuya.ino              Firmware del segundo ESP32 (publica los datos en Tuya / Smart Life)
-├── config_tuya.ejemplo.h       Plantilla de configuración (PID, licencia, DP). Copiar como config_tuya.h
-└── appConfig.json              Versión del firmware (la pide el paquete Tuya Open)
+├── config_tuya.ejemplo.h       Plantilla de configuración (PID, licencia, IP del calentador). Copiar como config_tuya.h
+├── simulador_calentador.ps1    Simula al calentador en una PC con Windows, para probar el puente (9.10)
+├── appConfig.json              Versión del firmware (la pide el paquete Tuya Open)
+└── .gitignore                  Evita subir config_tuya.h (tiene la licencia)
 app/
 ├── MonitorCalentador.dpr/.dproj  Proyecto Delphi (Multi-Device Application)
 ├── uPrincipal.pas / .fmx         Lógica e interfaz de la app
@@ -101,7 +103,7 @@ docs/
 
 | Momento | ADC | Nivel que mostraba la v1 |
 |---|---|---|
-| Vacío seco (09:27–09:30) | ~3399 | 4 % |
+| Vacío seco (09:27-09:30) | ~3399 | 4 % |
 | Lleno (09:31:40) | ~2376 | 100 % |
 | Vaciado, pausa (09:32:53) | ~3310 | 13 % |
 | Vacío tras vaciar (09:33:20 →) | ~3380 | 6 % (se quedaba ahí) |
@@ -286,27 +288,127 @@ Sinric Pro es un servicio gratuito (hasta 3 dispositivos) que funciona como puen
 
 ## 9. Puente Tuya (Smart Life)
 
-Tuya no tiene una forma oficial de conectar el firmware del calentador (core de Espressif) a su app. Por eso se usa un **segundo ESP32** con el paquete oficial **Tuya Open**: se vincula con la app Smart Life y, cada 2 minutos, lee `http://calentador.local/data?pasivo=1` y publica los datos como funciones (DP) del producto de Tuya.
+### 9.1 Qué hace
 
-**Producto en la Tuya Developer Platform (una vez, en iot.tuya.com):**
-El producto ya está creado: **Calentador solar ESP32**, PID `mb6pwuaddwdklhcz` (el PID no es secreto y ya viene en la plantilla de configuración). Se hizo así:
-1. *Create Product* → categoría **Temp & Humidity Sensor** → **TuyaOS** → **Custom Solution** → protocolo **WiFi-Bluetooth**, alimentación estándar.
-2. Funciones (todas *Report Only*):
-   - DP 1 `temp_current` (estándar de la categoría): Value, escala 1 (décimas de °C), unidad °C. Ahí va la temperatura del agua
-   - DP 101 `nivel` (personalizada): Value, 0 a 100, escala 0, unidad %
-   - DP 102 `nivel_bajo` (personalizada): Bool
-3. Panel de la app: panel público gratuito "森林" de *Temp & Humidity Sensor U2*.
-4. Hardware: TuyaOS, módulo T5-E1 (solo para obtener licencias) y **2 códigos de autorización gratuitos**. La licencia (UUID y AuthKey) está en la lista de licencias de la cuenta. **Una licencia por ESP32; es secreta y no se sube al repositorio.**
+El firmware del calentador no se puede conectar directo a la app de Tuya. Por eso se usa un **segundo ESP32**, el *puente Tuya*, programado con el paquete oficial **Tuya Open**:
 
-**Preparar Arduino IDE 2 para el puente:**
-1. En *Preferencias*, agrega la URL de placas `https://github.com/tuya/arduino-tuyaopen/releases/download/global/package_tuya_open_index.json`.
-2. En el Gestor de placas instala **Tuya Open** (probado con 1.2.6) y elige la placa **ESP32** (de Tuya Open, no la de Espressif).
+1. El puente se empareja con la app **Smart Life** (Bluetooth + Wi-Fi de 2.4 GHz).
+2. Cada 2 minutos pide los datos al calentador por la red de la casa: `http://<IP del calentador>/data?pasivo=1`. La consulta *pasiva* no impide que el calentador entre en reposo.
+3. Publica la temperatura y el nivel en la nube de Tuya, y la app los muestra.
 
-**Cargar:**
-1. En `PuenteTuya/`, copia `config_tuya.ejemplo.h` como **`config_tuya.h`** y escribe solo la **licencia** (UUID y AuthKey); el PID y los DP ya vienen llenos. **No subas `config_tuya.h` al repositorio** (`PuenteTuya/.gitignore` lo excluye).
-2. Abre `PuenteTuya/PuenteTuya.ino` y súbelo.
-3. En la app **Smart Life**, toca **+ > Agregar dispositivo**: con el Bluetooth del teléfono encendido debe aparecer el puente. Agrégalo con la red Wi-Fi (2.4 GHz) de la casa.
-4. El LED azul parpadea mientras espera el emparejamiento y queda encendido al conectarse. Mantener **BOOT** 3 s desvincula el puente para volver a emparejarlo.
+```
+ESP32 del calentador  --(Wi-Fi de la casa, HTTP)-->  ESP32 puente  --(internet)-->  Nube de Tuya  -->  app Smart Life
+```
 
-- El puente y el calentador deben estar en la **misma red**. Si `calentador.local` no funciona en el router, pon la IP fija del calentador en `CALENTADOR_HOST`.
-- Los datos se publican al cambiar (0.2 °C o más, cualquier cambio de nivel) y se reenvían completos cada 30 minutos.
+> **Importante:** el puente y el calentador deben estar en la **misma red Wi-Fi**, y en `config_tuya.h` hay que escribir la **IP** del calentador. El puente **no** entiende `calentador.local` (Tuya Open no resuelve nombres mDNS).
+
+### 9.2 Qué se necesita
+
+| Cosa | Detalle |
+|---|---|
+| Un segundo ESP32 DevKit v1 | Sin sensores. Con un cargador USB de 5 V donde se va a quedar |
+| Cable USB **de datos** | Uno de solo carga no deja programarlo |
+| Computadora con Arduino IDE 2 | Para programarlo una vez |
+| Una licencia de Tuya | UUID (20 caracteres) y AuthKey (32). **Una por ESP32. Es secreta: no se sube a GitHub ni se manda por chat** |
+| La IP del calentador | Ver [9.5](#95-configurar-config_tuyah) |
+| Celular con Smart Life | Con Bluetooth encendido y la cuenta del dueño de la casa |
+
+### 9.3 Producto en la plataforma de Tuya (ya está hecho)
+
+El producto ya existe en [platform.tuya.com](https://platform.tuya.com) y **no hay que volver a crearlo**: **Calentador solar ESP32**, PID `mb6pwuaddwdklhcz` (el PID no es secreto y ya viene en la plantilla). Categoría *Temp & Humidity Sensor*, TuyaOS, *Custom Solution*, protocolo Wi-Fi + Bluetooth LE. Todas sus funciones son *Report Only* (solo envían datos):
+
+| DP | Identificador | Tipo | Qué lleva | Dónde se ve en Smart Life |
+|---|---|---|---|---|
+| 1 | `temp_current` (estándar) | Value, escala 1, °C | Temperatura del agua (45.6 °C se envía como 456) | **Temperatura** |
+| 2 | `humidity_value` (estándar), nombre "Nivel del tanque" | Value 0 a 100, % | **Copia del nivel** del tanque | **Humedad actual** (ver la nota) |
+| 101 | `nivel` | Value 0 a 100, % | Nivel del tanque | No se ve en el panel; sirve para automatizaciones |
+| 102 | `nivel_bajo` | Bool | Verdadero si el nivel es menor a 25 % | No se ve en el panel; sirve para automatizaciones |
+
+> **Nota sobre "Humedad actual":** el panel gratuito de la app ("Forest", de la categoría *Temp & Humidity Sensor*) solo dibuja temperatura y humedad, y no deja cambiar sus textos. Por eso el puente manda el nivel también al DP 2. **En Smart Life, el valor que dice "Humedad actual" es el nivel del tanque en %.** El mensaje de abajo ("Temperature very hot, Air slightly dry") lo pone el panel y no aplica a este proyecto.
+
+**Licencias:** se obtuvieron gratis (2 por producto) en *Purchase > Order List > Debugging & Sample Order*. Para verlas: abre la orden, descarga la **License List** y guárdala solo en tu computadora. Marca en esa lista cuál licencia ya se usó, para no ponerla en dos ESP32.
+
+### 9.4 Preparar Arduino IDE 2 (una sola vez)
+
+1. **Archivo > Preferencias > URLs adicionales de gestor de placas**: toca el botón de la derecha y agrega, **en un renglón nuevo** (sin borrar las que ya estén):
+   `https://github.com/tuya/arduino-tuyaopen/releases/download/global/package_tuya_open_index.json`
+2. Toca **Aceptar**. Abre el **Gestor de placas** (segundo ícono de la izquierda), busca `tuya` e instala **Tuya Open** versión **1.2.6**.
+   - La descarga es de casi **1 GB** (compiladores para varias placas). Con internet lento puede fallar con `context deadline exceeded`. Si pasa: cierra Arduino IDE, abre el archivo `C:\Users\<tu usuario>\.arduinoIDE\arduino-cli.yaml`, agrega al final estas dos líneas, guarda, abre el IDE y vuelve a darle **Instalar** (lo ya descargado no se pierde):
+     ```yaml
+     network:
+         connection_timeout: 3600s
+     ```
+3. En **Herramientas > Placa > Tuya Open** elige **ESP32**. No es la "ESP32 Dev Module" de Espressif: la correcta tiene en *Herramientas* solo la opción *Upload Speed*.
+
+### 9.5 Configurar `config_tuya.h`
+
+1. Descarga el repositorio y copia la carpeta `PuenteTuya/` a tu carpeta de proyectos de Arduino (normalmente `Documentos\Arduino\`).
+2. Dentro de `PuenteTuya/`, haz una **copia** de `config_tuya.ejemplo.h` y ponle de nombre **`config_tuya.h`**. Debe quedar en la misma carpeta que `PuenteTuya.ino`.
+3. Abre `PuenteTuya.ino` en Arduino IDE. Arriba aparecen pestañas; entra a **`config_tuya.h`** y cambia **solo** estas tres líneas:
+
+   | Línea | Qué escribir | Ejemplo |
+   |---|---|---|
+   | `TUYA_DEVICE_UUID` | El UUID de **una** licencia | `"uuid1234567890abcdef"` |
+   | `TUYA_DEVICE_AUTHKEY` | La AuthKey **de la misma fila** | 32 letras y números |
+   | `CALENTADOR_HOST` | La IP del calentador, **sin** `http://` ni `/` | `"192.168.1.75"` |
+
+   Deja las comillas. Lo demás (PID, DP, intervalo) ya está listo. Guarda con **Ctrl+S**.
+4. **Cómo saber la IP del calentador** (cualquiera de estas):
+   - Desde una computadora en la misma red, abre `http://calentador.local/status` y busca `"ip":"..."`.
+   - En el Monitor serie del calentador, al arrancar, sale `Servidor iniciado: abre http://<IP>`.
+   - En la página del router, en la lista de dispositivos conectados.
+5. **Reserva esa IP en el router** (DHCP estático / reserva de dirección). Si el router le cambia la IP al calentador, el puente deja de recibir datos y habría que volver a programarlo.
+
+> `config_tuya.h` tiene la licencia: **no lo subas a GitHub**. El archivo `PuenteTuya/.gitignore` lo excluye, pero si subes archivos arrastrándolos en la página de GitHub, no lo arrastres.
+
+### 9.6 Subir el firmware al ESP32
+
+1. Conecta el ESP32 del puente con el cable de datos. En **Herramientas > Puerto** elige su COM.
+2. Presiona **Subir** (flecha). Compilar y subir tarda unos 2 minutos. Termina bien cuando la salida dice `[INFO]: Flash write success.`
+3. Abre el **Monitor serie** a **115200 baudios**. Debe aparecer:
+   `[PUENTE] Esperando emparejamiento: agrega el dispositivo en Smart Life`
+   Un mensaje `error enabling advertisement; rc=21` al arrancar es normal: el Bluetooth se recupera solo unas líneas después (`Start Adv`).
+
+### 9.7 Emparejar en Smart Life (en la casa donde se va a quedar)
+
+1. Conecta el puente a su cargador, **dentro de la casa** y con buena señal de Wi-Fi. El LED azul **parpadea**.
+2. En el celular: activa el **Bluetooth**, abre **Smart Life** con la cuenta del dueño de la casa y toca **+ > Agregar dispositivo**.
+3. Debe aparecer **Calentador solar ESP32**. Tócalo y elige la red Wi-Fi de la casa con su contraseña.
+   - La red debe ser de **2.4 GHz**. Si el router tiene una sola red para 2.4 y 5 GHz, normalmente funciona igual. Si la app insiste, revisa en el router que la banda de 2.4 GHz esté activa.
+4. Cuando termina, el LED queda **encendido fijo** y en el Monitor serie sale `[PUENTE] Conectado a Tuya`.
+5. En menos de 2 minutos la app muestra **Temperatura** y **Humedad actual** (= nivel del tanque).
+
+### 9.8 Quitarlo de una cuenta o cambiarlo de casa
+
+- **Desde la app (recomendado):** abre el dispositivo en Smart Life, toca el **lápiz** (arriba a la derecha) y luego **Quitar dispositivo > Desconectar y borrar datos**. En unos 20 s el puente vuelve a modo emparejamiento (LED parpadeando).
+- **Desde el ESP32:** mantén presionado el botón **BOOT** 3 segundos.
+- Si cambias de casa o de router: cambia `CALENTADOR_HOST` por la IP del calentador en la red nueva, vuelve a subir el firmware y empareja otra vez.
+- Cada vez que se agreguen o cambien funciones (DP) en la plataforma de Tuya, hay que **quitar y volver a emparejar** el puente: guarda la lista de funciones al emparejarse.
+
+### 9.9 Mensajes del Monitor serie
+
+| Mensaje | Qué significa |
+|---|---|
+| `[PUENTE] Esperando emparejamiento...` | Listo para agregarse en Smart Life |
+| `[PUENTE] Conectado a Tuya` | Emparejado y conectado a la nube |
+| `[PUENTE] temp=45.0 C  nivel=80 %` | Leyó al calentador correctamente |
+| `dp rept out: {"2":80}` | Mandó un dato a la nube (aquí, el nivel al DP 2) |
+| `[PUENTE] Falta la IP del calentador...` | `CALENTADOR_HOST` todavía dice `192.168.X.X` o `calentador.local`: escribe la IP |
+| `DNS parser host calentador.local failed` | `CALENTADOR_HOST` tiene `calentador.local`: cámbialo por la IP |
+| `[PUENTE] Sin respuesta de <IP> (error 2, ...)` | El calentador está apagado, en otra red o cambió de IP |
+| `[PUENTE] temp=--  nivel=--` | Algo contestó en esa IP pero no es el calentador (IP equivocada) |
+| `dpid 2 not found` | El puente tiene la lista de funciones vieja: quítalo de la app y vuelve a emparejarlo |
+
+### 9.10 Probar sin el calentador (opcional)
+
+Sirve para revisar el puente y la app antes de llevarlo a la casa. Se usa `PuenteTuya/simulador_calentador.ps1`, que hace que una computadora con Windows responda como si fuera el calentador (temperatura de 40 a 50 °C y nivel de 20 a 80 %).
+
+1. Conecta la computadora y el celular a la **misma red** (puede ser el hotspot del celular en 2.4 GHz).
+2. En la computadora, abre **PowerShell** y escribe `ipconfig`. Anota la **Dirección IPv4** del adaptador Wi-Fi.
+3. Abre **PowerShell como administrador** (clic derecho > *Ejecutar como administrador*) y ejecuta (cambia la ruta si guardaste la carpeta en otro lugar):
+   ```
+   powershell -ExecutionPolicy Bypass -File "$HOME\Documents\Arduino\PuenteTuya\simulador_calentador.ps1"
+   ```
+   Debe decir `Simulador (HttpListener) escuchando en el puerto 80`. Si Windows pregunta por el firewall, permite el acceso. Deja la ventana abierta.
+4. En `config_tuya.h` pon esa IP en `CALENTADOR_HOST`, sube el firmware y empareja el puente (9.7).
+5. Al terminar la prueba: cierra PowerShell, **regresa `CALENTADOR_HOST` a la IP del calentador**, vuelve a subir el firmware y quita el puente de la app (9.8) si se va a emparejar con otra cuenta.

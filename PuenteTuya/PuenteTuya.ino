@@ -8,17 +8,22 @@
    Cómo funciona:
      - Este ESP32 se vincula con la app Smart Life (TuyaOpen), que le da
        la red Wi-Fi de la casa.
-     - Cada CONSULTA_SEGUNDOS pide  http://<calentador>/data?pasivo=1
+     - Cada CONSULTA_SEGUNDOS pide  http://<IP del calentador>/data?pasivo=1
        (la consulta "pasiva" no impide que el calentador entre en reposo).
+       IMPORTANTE: Tuya Open no resuelve nombres .local (mDNS), por eso
+       CALENTADOR_HOST debe ser la IP fija del calentador. El puerto
+       siempre es 80 (este HTTPClient ignora el puerto escrito en la URL).
      - Publica la temperatura, el nivel y el aviso de nivel bajo como
-       funciones (DP) del producto de Tuya.
+       funciones (DP) del producto de Tuya. El nivel se publica dos veces:
+       en el DP 101 (nivel) y en el DP 2 (humidity_value), que es el que el
+       panel de Smart Life muestra como "Humedad actual".
 
    Placa: paquete "Tuya Open" para el IDE de Arduino, placa "ESP32".
    URL del gestor de tarjetas:
      https://github.com/tuya/arduino-tuyaopen/releases/download/global/package_tuya_open_index.json
 
    Configuración: copia config_tuya.ejemplo.h como config_tuya.h y
-   llénalo con el PID, la licencia y los DP de tu producto.
+   escribe la licencia (UUID y AuthKey) y la IP del calentador.
 
    Botón BOOT (GPIO0) presionado 3 s: desvincula el dispositivo de la app
    para volver a emparejarlo. LED azul (GPIO2): parpadea mientras espera
@@ -36,6 +41,12 @@
 #include <Log.h>
 #include <HTTPClient.h>
 #include <stdarg.h>
+
+// Si config_tuya.h es de una versión anterior y no trae DPID_NIVEL_PANEL,
+// no se publica la copia del nivel en el DP 2.
+#ifndef DPID_NIVEL_PANEL
+#define DPID_NIVEL_PANEL 0
+#endif
 
 #define LED_PIN    2      // LED azul de la DevKit v1
 #define BOTON_PIN  0      // botón BOOT
@@ -79,8 +90,7 @@ bool jsonNumero(const char *json, const char *clave, float &valor) {
 }
 
 void consultarCalentador() {
-  // El nombre (calentador.local) lo resuelve la pila de red por mDNS;
-  // también se puede poner una IP fija en config_tuya.h.
+  // CALENTADOR_HOST debe ser una IP: Tuya Open no resuelve nombres .local.
   String url = "http://" CALENTADOR_HOST "/data?pasivo=1";
   HTTPClient http;
   http.begin(url);
@@ -129,7 +139,11 @@ void consultarCalentador() {
   }
   if (hayNivel) {
     int n = (int)lroundf(nivel);
-    if (DPID_NIVEL && (refresco || n != ultNivel)) { TuyaIoT.write((uint8_t)DPID_NIVEL, n); ultNivel = n; }
+    if (refresco || n != ultNivel) {
+      if (DPID_NIVEL) TuyaIoT.write((uint8_t)DPID_NIVEL, n);
+      if (DPID_NIVEL_PANEL) TuyaIoT.write((uint8_t)DPID_NIVEL_PANEL, n);   // copia para el panel (humidity_value)
+      ultNivel = n;
+    }
     int bajo = n < NIVEL_BAJO_PCT ? 1 : 0;
     if (DPID_NIVEL_BAJO && (refresco || bajo != ultBajo)) {
       bool b = bajo;
@@ -187,6 +201,9 @@ void setup() {
   }
   if (strncmp(lic.uuid, "uuidxxxx", 8) == 0) {
     Serial.println("[PUENTE] Falta la licencia: llena config_tuya.h");
+  }
+  if (strchr(CALENTADOR_HOST, 'X') || strstr(CALENTADOR_HOST, ".local")) {
+    Serial.println("[PUENTE] Falta la IP del calentador: escribela en CALENTADOR_HOST (config_tuya.h)");
   }
   TuyaIoT.setLicense(lic.uuid, lic.authkey);
   TuyaIoT.begin(TUYA_PRODUCT_ID, PROJECT_VERSION);
