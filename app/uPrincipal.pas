@@ -21,7 +21,7 @@ uses
   System.Net.HttpClient, System.Net.URLClient,
   FMX.Types, FMX.Controls, FMX.Forms, FMX.Graphics, FMX.Dialogs,
   FMX.DialogService, FMX.StdCtrls, FMX.Objects, FMX.Layouts, FMX.Edit,
-  FMX.ListBox, FMX.Controls.Presentation, FMX.Platform
+  FMX.ListBox, FMX.Controls.Presentation, FMX.Platform, uWidgetWin
   {$IFDEF ANDROID}, Androidapi.Helpers, Androidapi.JNI.GraphicsContentViewText,
   Androidapi.JNI.JavaTypes{$ENDIF};
 
@@ -117,6 +117,10 @@ type
     FTempMin, FTempMax, FTempSuma: Double;
     FTempCuenta: Integer;
     FPuntoCal: string;
+    FWidget: TfrmWidget;
+    btnWidget: TButton;
+    procedure btnWidgetClick(Sender: TObject);
+    procedure RefrescarDesdeWidget;
     function UrlBase: string;
     function RutaConfig: string;
     procedure CargarConfig;
@@ -247,6 +251,67 @@ begin
   if TPlatformServices.Current.SupportsPlatformService(
        IFMXApplicationEventService, Svc) then
     Svc.SetApplicationEventHandler(EventoApp);
+
+  {$IFDEF MSWINDOWS}
+  // Botón para abrir el widget de escritorio (solo Windows)
+  btnWidget := TButton.Create(Self);
+  btnWidget.Parent := rctBarra;
+  btnWidget.Align := TAlignLayout.Right;
+  btnWidget.Width := 72;
+  btnWidget.Margins.Top := 11;
+  btnWidget.Margins.Bottom := 11;
+  btnWidget.Margins.Right := 4;
+  btnWidget.Position.X := lytEstado.Position.X - 1;  // a la izquierda del estado
+  btnWidget.Text := 'Widget';
+  btnWidget.Hint := 'Ventanita siempre visible con el nivel y la temperatura';
+  btnWidget.ShowHint := True;
+  btnWidget.OnClick := btnWidgetClick;
+  {$ENDIF}
+end;
+
+{ ---------- widget de escritorio (Windows) ---------- }
+
+procedure TfrmPrincipal.btnWidgetClick(Sender: TObject);
+var
+  L: TLectura;
+begin
+  if FWidget = nil then
+  begin
+    FWidget := TfrmWidget.Crear(Self, lblTitulo.Text);
+    FWidget.OnRefrescar := RefrescarDesdeWidget;
+    FWidget.OnAbrir :=
+      procedure
+      begin
+        WindowState := TWindowState.wsNormal;
+        Show;
+        Activate;
+      end;
+    FWidget.UbicarEnEsquina;
+    if FLecturas.Count > 0 then
+    begin
+      L := FLecturas.Last;
+      FWidget.MostrarLectura(L.Nivel, L.TempValida, L.Temp, L.Estado, L.Hora);
+    end;
+  end;
+  FWidget.Show;
+
+  // Si todavía no se está monitoreando, empezar para que el widget tenga datos
+  if (not FMonitoreando) and (UrlBase <> '') then
+    btnConectarClick(nil);
+end;
+
+procedure TfrmPrincipal.RefrescarDesdeWidget;
+begin
+  if FMonitoreando then
+    tmrSondeoTimer(nil)
+  else if UrlBase <> '' then
+    btnConectarClick(nil)
+  else
+  begin
+    FWidget.MostrarAviso('Escribe la IP en la app');
+    WindowState := TWindowState.wsNormal;
+    Show;
+  end;
 end;
 
 procedure TfrmPrincipal.FormDestroy(Sender: TObject);
@@ -476,6 +541,8 @@ begin
       else
       begin
         Inc(FFallosSeguidos);
+        if Assigned(FWidget) then
+          FWidget.MostrarAviso('Sin conexi'#243'n con el ESP32');
         if FFallosSeguidos >= 3 then
           MostrarConexion('Sin respuesta', COLOR_ERROR)
         else
@@ -923,6 +990,8 @@ var
   Intent: JIntent;
 {$ENDIF}
 begin
+  if Assigned(FWidget) and HayLectura then
+    FWidget.MostrarLectura(L.Nivel, L.TempValida, L.Temp, L.Estado, L.Hora);
 {$IFDEF ANDROID}
   try
     Prefs := TAndroidHelper.Context.getSharedPreferences(

@@ -3,7 +3,8 @@ program MonitorCalentador;
 uses
   System.StartUpCopy,
   FMX.Forms,
-  uPrincipal in 'uPrincipal.pas' {frmPrincipal};
+  uPrincipal in 'uPrincipal.pas' {frmPrincipal},
+  uWidgetWin in 'uWidgetWin.pas';
 
 {$R *.res}
 

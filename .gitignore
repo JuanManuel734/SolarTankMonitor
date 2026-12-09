@@ -23,3 +23,9 @@ __recovery/
 
 # ---- Arduino ----
 build/
+
+# ---- .NET / Visual Studio (widget-windows) ----
+bin/
+obj/
+.vs/
+*.user

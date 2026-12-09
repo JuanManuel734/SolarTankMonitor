@@ -1,0 +1,16 @@
+{
+  "profiles": {
+    "ESP32 falso (127.0.0.1:8787)": {
+      "commandName": "Project",
+      "commandLineArgs": "127.0.0.1:8787"
+    },
+    "calentador.local": {
+      "commandName": "Project",
+      "commandLineArgs": "calentador.local"
+    },
+    "calentador2.local": {
+      "commandName": "Project",
+      "commandLineArgs": "calentador2.local"
+    }
+  }
+}

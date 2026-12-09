@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Vista previa del widget sin el panel de Widgets de Windows: dibuja la misma
+    tarjeta (Plantillas/*.json) con los mismos datos (DatosWidget.cs) usando el
+    renderizador WPF de Adaptive Cards. Sirve para probar sin Modo de programador.
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>VistaPrevia</RootNamespace>
+    <NoWarn>$(NoWarn);NU1701;NU1603</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AdaptiveCards.Rendering.Wpf" Version="2.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\CalentadorWidget\DatosWidget.cs" Link="DatosWidget.cs" />
+    <None Include="..\CalentadorWidget\Plantillas\*.json" Link="Plantillas\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

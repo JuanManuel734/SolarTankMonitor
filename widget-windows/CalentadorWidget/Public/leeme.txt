@@ -1,0 +1,1 @@
+Carpeta publica del widget (requerida por Windows).

@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Proveedor de widgets de Windows 11 para el Monitor del calentador solar.
+    Se compila como un .exe normal y se registra como paquete (AppxManifest.xml)
+    con el script registrar.ps1; no usa las herramientas MSIX de Visual Studio.
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>CalentadorWidget</RootNamespace>
+    <AssemblyName>CalentadorWidget</AssemblyName>
+
+    <!-- El paquete lo arma AppxManifest.xml; aquí solo se usa la API de widgets -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <WindowsAppSdkBootstrapInitialize>false</WindowsAppSdkBootstrapInitialize>
+    <WindowsAppSdkDeploymentManagerInitialize>false</WindowsAppSdkDeploymentManagerInitialize>
+    <WindowsAppSdkUndockedRegFreeWinRTInitialize>false</WindowsAppSdkUndockedRegFreeWinRTInitialize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="AppxManifest.xml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Plantillas\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Assets\*.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Public\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

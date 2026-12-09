@@ -1,0 +1,30 @@
+{
+  "type": "AdaptiveCard",
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "version": "1.5",
+  "body": [
+    {
+      "type": "TextBlock",
+      "text": "¿Qué calentador muestra este widget?",
+      "weight": "Bolder",
+      "wrap": true
+    },
+    {
+      "type": "TextBlock",
+      "text": "Escribe la IP del ESP32 o su nombre: calentador.local o calentador2.local.",
+      "size": "Small",
+      "isSubtle": true,
+      "wrap": true
+    },
+    {
+      "type": "Input.Text",
+      "id": "host",
+      "value": "${host}",
+      "placeholder": "192.168.1.50"
+    }
+  ],
+  "actions": [
+    { "type": "Action.Execute", "title": "Guardar", "verb": "guardar", "associatedInputs": "auto" },
+    { "type": "Action.Execute", "title": "Cancelar", "verb": "cancelar" }
+  ]
+}
