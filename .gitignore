@@ -1,0 +1,25 @@
+# ---- Delphi / RAD Studio: archivos generados al compilar ----
+# Carpetas de salida por plataforma (APK intermedio, .dex, .o, recursos compilados)
+app/Android/
+app/Android64/
+app/Win32/
+app/Win64/
+
+# Archivos intermedios
+*.dcu
+*.o
+*.so
+*.res
+*.identcache
+*.dproj.local
+*.deployproj
+*.stat
+*.dsk
+
+# Respaldos e historial del IDE
+__history/
+__recovery/
+*.~*
+
+# ---- Arduino ----
+build/
