@@ -1,16 +1,24 @@
 # SolarTankMonitor · Monitor del calentador solar
 
-Sistema de monitoreo de **temperatura y nivel de agua** para un calentador solar doméstico. Usa una sonda SHNGki de 4 hilos (montaje lateral), un ESP32 DevKit v1, una **app multiplataforma** (Windows y Android) hecha en Delphi/FireMonkey, **páginas web** servidas por el propio ESP32, **Alexa** (por medio de Sinric Pro) y la app **Tuya Smart / Smart Life** (por medio de un segundo ESP32, el *puente Tuya*).
+Sistema de monitoreo de **temperatura y nivel de agua** para un calentador solar doméstico. Usa una sonda SHNGki de 4 hilos (montaje lateral), un ESP32 DevKit v1, una **app multiplataforma** (Windows y Android) hecha en Delphi/FireMonkey, **páginas web** servidas por el propio ESP32, y **Alexa** (por medio de Sinric Pro), todo con **un solo ESP32**. El *puente Tuya* (un segundo ESP32 para la app Smart Life) está **en pausa**: su código se conserva en `PuenteTuya/` para retomarlo después.
 
 Equipo: Rodríguez Martínez Alan Mitchel · Segura Ortiz Juan Manuel · Castañón Haro Jesús Isaac
 Instituto Tecnológico de Tlajomulco, Ingeniería en Sistemas Computacionales.
 
 ## Guía rápida para revisar el proyecto
 
+**Novedades de la versión 2.4.0**
+- **Alexa ampliada** con un solo dispositivo de Sinric Pro, *Calentador*: Alexa dice la temperatura y el **nivel en %**, y despierta o duerme al ESP32 por voz (15 minutos por defecto, o los minutos que se le digan). Más de 20 frases con rutinas, incluidas "¿qué tan lleno está el tanque?" y "en 5 minutos avísame la temperatura" (ver [8. Alexa](#8-alexa-sinric-pro)).
+- Aviso de **nivel bajo**: Alexa lo anuncia y llega una notificación a la app Sinric Pro.
+- Los sensores se revisan cada minuto para Alexa aunque el ESP32 esté en reposo, y Alexa ve si el ESP32 está despierto o en reposo.
+- La página `/alexa` pide el ID del dispositivo *Calentador* (plantilla personalizada) en lugar del sensor de temperatura.
+- Firmware en `SolarTankMonitor_v2_4_0/` (tres archivos: `.ino`, `paginas_web.h` y `Calentador.h`).
+- **Un solo ESP32**: el puente Tuya queda en pausa ([9. Puente Tuya](#9-puente-tuya-smart-life-en-pausa)).
+
 **Novedades de la versión 2.3.0**
 - **Alexa** por medio de Sinric Pro: el calentador aparece como sensor de temperatura y, opcionalmente, como sensor de "nivel bajo". Las claves se escriben en la página nueva `/alexa` y se guardan en el ESP32; **no van en el código** (ver [8. Alexa](#8-alexa-sinric-pro)).
 - **Ajuste de temperatura** de un punto en la página Calibración: se escribe lo que marca el termómetro de referencia y el ESP32 guarda la corrección.
-- **Puente Tuya**: firmware para un segundo ESP32 que publica la temperatura y el nivel en la app Smart Life (ver [9. Puente Tuya](#9-puente-tuya-smart-life)). Probado en Smart Life: la temperatura aparece como "Temperatura" y el nivel como "Humedad actual". El puente necesita la **IP** del calentador (no entiende `calentador.local`).
+- **Puente Tuya**: firmware para un segundo ESP32 que publica la temperatura y el nivel en la app Smart Life (ver [9. Puente Tuya](#9-puente-tuya-smart-life-en-pausa)). Probado en Smart Life: la temperatura aparece como "Temperatura" y el nivel como "Humedad actual". El puente necesita la **IP** del calentador (no entiende `calentador.local`).
 - `/data?pasivo=1`: lectura que no cuenta como actividad, para que el puente pueda consultar sin impedir el reposo.
 - El menú de las páginas se acomoda en dos renglones en el celular y las tablas ya no se salen de la pantalla.
 - **Cambia la preparación del IDE**: core esp32 3.x, librerías SinricPro, ArduinoJson 7 y WebSockets, y esquema de particiones **Minimal SPIFFS** (ver [5. Cargar el firmware](#5-cargar-el-firmware)).
@@ -34,11 +42,11 @@ Instituto Tecnológico de Tlajomulco, Ingeniería en Sistemas Computacionales.
 
 **1. Descargar**
 1. En esta página, presiona el botón verde **Code → Download ZIP** y descomprime el archivo.
-2. Usa la carpeta `SolarTankMonitor_v2_3_0/` **completa**: contiene `SolarTankMonitor_v2_3_0.ino` y `paginas_web.h`, y los dos deben quedar juntos en la misma carpeta. Si solo se descarga el `.ino`, no compila.
+2. Usa la carpeta `SolarTankMonitor_v2_4_0/` **completa**: contiene `SolarTankMonitor_v2_4_0.ino`, `paginas_web.h` y `Calentador.h`, y los tres deben quedar juntos en la misma carpeta. Si solo se descarga el `.ino`, no compila.
 
 **2. Cargar el firmware al ESP32**
 1. En Arduino IDE 2, instala el soporte para **esp32 (Espressif Systems) versión 3.x** y las librerías **WiFiManager (tzapu)**, **SinricPro**, **ArduinoJson 7** y **WebSockets (Markus Sattler)**.
-2. Abre `SolarTankMonitor_v2_3_0/SolarTankMonitor_v2_3_0.ino`. Deben aparecer dos pestañas: el `.ino` y `paginas_web.h`.
+2. Abre `SolarTankMonitor_v2_4_0/SolarTankMonitor_v2_4_0.ino`. Deben aparecer tres pestañas: el `.ino`, `Calentador.h` y `paginas_web.h`.
 3. Elige la placa **ESP32 Dev Module**, en *Herramientas > Partition Scheme* elige **Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)**, elige el puerto **COMx** y presiona **Subir**.
 4. Conéctate a la red **SolarTank-Config** (contraseña `12345678`), abre `http://192.168.4.1` y elige la red Wi-Fi.
 
@@ -56,17 +64,19 @@ Los pasos detallados están en [5. Cargar el firmware](#5-cargar-el-firmware).
 
 Más detalles en [7. App](#7-app-rad-studio-multi-device-application).
 
-**5. Alexa y Tuya**
-- **Alexa:** crea los dispositivos en sinric.pro y escribe sus claves en la página `/alexa` del ESP32 ([8. Alexa](#8-alexa-sinric-pro)).
-- **Tuya / Smart Life:** en un segundo ESP32 carga `PuenteTuya/` con la licencia y la **IP del calentador** en `config_tuya.h`, y agrégalo en la app Smart Life ([9. Puente Tuya](#9-puente-tuya-smart-life)).
+**5. Alexa**
+- Crea la plantilla y los dispositivos en sinric.pro, escribe sus claves en la página `/alexa` del ESP32, activa la skill Sinric Pro en la app Alexa y crea las rutinas ([8. Alexa](#8-alexa-sinric-pro)).
+- Tuya / Smart Life está en pausa ([9](#9-puente-tuya-smart-life-en-pausa)).
 
 ## Estructura del repositorio
 
 ```
-SolarTankMonitor_v2_3_0/
-├── SolarTankMonitor_v2_3_0.ino Firmware del ESP32 v2.3.0 (lectura, API JSON, reposo, servidor web, Alexa)
+SolarTankMonitor_v2_4_0/
+├── SolarTankMonitor_v2_4_0.ino Firmware del ESP32 v2.4.0 (lectura, API JSON, reposo, servidor web, Alexa)
+├── Calentador.h                Dispositivo "Calentador" de Sinric Pro (temperatura, nivel, despertar/dormir)
 └── paginas_web.h               HTML/CSS/JS de las páginas web (se compila junto con el .ino)
-PuenteTuya/
+SolarTankMonitor_v2_3_0/        Versión anterior (Alexa solo con temperatura y nivel bajo)
+PuenteTuya/                     En pausa: segundo ESP32 para Tuya / Smart Life (no se usa en la versión actual)
 ├── PuenteTuya.ino              Firmware del segundo ESP32 (publica los datos en Tuya / Smart Life)
 ├── config_tuya.ejemplo.h       Plantilla de configuración (PID, licencia, IP del calentador). Copiar como config_tuya.h
 ├── simulador_calentador.ps1    Simula al calentador en una PC con Windows, para probar el puente (9.10)
@@ -127,10 +137,10 @@ En *deep sleep* el radio Wi-Fi se apaga, así que el ESP32 ya no podría recibir
 | Estado | CPU | Wi-Fi | Lectura de sensores |
 |---|---|---|---|
 | ACTIVO | 80 MHz (fijo) | Siempre encendido (`WIFI_PS_NONE`) | Al recibir peticiones |
-| REPOSO | 80 MHz (fijo) | Siempre encendido (`WIFI_PS_NONE`) | No lee |
+| REPOSO | 80 MHz (fijo) | Siempre encendido (`WIFI_PS_NONE`) | Solo una lectura por minuto para Alexa (si está configurada) |
 
-- **Cuándo entra en reposo:** tras 60 s sin peticiones (`IDLE_TIMEOUT_MS`), o con `/sleep`.
-- **Cómo se despierta:** con **cualquier petición HTTP**. Se atiende de inmediato porque el Wi-Fi nunca se apaga. Con `/wake?min=N` además se mantiene activo N minutos.
+- **Cuándo entra en reposo:** tras 60 s sin peticiones (`IDLE_TIMEOUT_MS`), con `/sleep`, o con "Alexa, apaga el calentador".
+- **Cómo se despierta:** con **cualquier petición HTTP**. Se atiende de inmediato porque el Wi-Fi nunca se apaga. Con `/wake?min=N` además se mantiene activo N minutos. Con Alexa: "enciende el calentador" (15 minutos) o "pon el tiempo despierto del calentador en N" (N minutos, de 1 a 60).
 - **Por qué no se usa modem sleep ni light sleep:** se probó apagar el radio entre beacons y el ESP32 dejaba de responder bien a las páginas web. Por eso el Wi-Fi se queda siempre encendido.
 - **Por qué el CPU ya no cambia de frecuencia (v2.2.1):** en la v2.2.0 el CPU bajaba de 240 a 80 MHz con `setCpuFrequencyMhz()` con el Wi-Fi encendido, y el ESP32 dejaba de responder después de entrar en reposo. Ahora se fija a 80 MHz una sola vez en `setup()`, antes de iniciar el Wi-Fi (`CPU_FREQ_MHZ`), y el reposo solo deja de leer los sensores.
 
@@ -184,19 +194,20 @@ Se abren desde un navegador **en la misma red** que el ESP32, en `http://<IP del
 **Preparar Arduino IDE 2 (una sola vez):**
 1. Ve a *Archivo > Preferencias* y, en "URLs adicionales de gestor de placas", agrega:
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
-2. En *Herramientas > Placa > Gestor de placas*, instala **esp32** (Espressif Systems) **versión 3.x** (probado con 3.3.13). Si tienes una 2.x, actualízala: SinricPro no compila con la 2.x.
+2. En *Herramientas > Placa > Gestor de placas*, instala **esp32** (Espressif Systems) **versión 3.x** (probado con 3.3.7 y 3.3.13). Si tienes una 2.x, actualízala: SinricPro no compila con la 2.x.
 3. En *Herramientas > Administrar bibliotecas*, instala:
    - **WiFiManager** (tzapu)
-   - **SinricPro** (Sinric Pro), 5.x
+   - **SinricPro** (Sinric Pro), 5.x (probado con 5.1.1)
    - **ArduinoJson** (Benoit Blanchon), **7.x**. La 6.x no sirve con SinricPro 5.x
    - **WebSockets** (Markus Sattler), 2.4 o mayor
 
 **Cargar:**
-1. Abre `SolarTankMonitor_v2_3_0/SolarTankMonitor_v2_3_0.ino`. Deben aparecer dos pestañas: el `.ino` y `paginas_web.h`. La carpeta y el `.ino` deben llamarse igual.
+1. Abre `SolarTankMonitor_v2_4_0/SolarTankMonitor_v2_4_0.ino`. Deben aparecer tres pestañas: el `.ino`, `Calentador.h` y `paginas_web.h`. La carpeta y el `.ino` deben llamarse igual.
 2. Elige la placa **ESP32 Dev Module**.
-3. En *Herramientas > Partition Scheme* elige **Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)**. Con el esquema por defecto aparece "text section exceeds available space": con Alexa el programa ocupa ~1.35 MB. Cambiar el esquema no borra la calibración ni la red guardada.
+3. En *Herramientas > Partition Scheme* elige **Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)**. Con el esquema por defecto aparece "text section exceeds available space": con Alexa el programa ocupa ~1.35 MB (68 % con Minimal SPIFFS). Cambiar el esquema no borra la calibración ni la red guardada.
 4. Elige el puerto **COMx** y presiona **Subir**. Si se queda en "Connecting…", mantén presionado **BOOT**.
 5. Con la sonda nueva, repite la calibración de vacío y lleno en `/calibracion`.
+6. Si vienes de la 2.3.0, vuelve a capturar las claves en `/alexa` con el ID del dispositivo *Calentador* (sección 8.4). La calibración y la red guardada se conservan.
 
 **Primer arranque:**
 1. Abre el Monitor serie a **115200 baudios**.
@@ -270,23 +281,127 @@ jar cf monitorcalentador-widget.jar -C build .
 
 ## 8. Alexa (Sinric Pro)
 
-Sinric Pro es un servicio gratuito (hasta 3 dispositivos) que funciona como puente entre Alexa y el ESP32. El ESP32 abre una conexión segura hacia `ws.sinric.pro` (no hay que abrir puertos en el router).
+Con un **solo ESP32** el calentador se maneja por voz con Alexa. Sinric Pro es el puente: el ESP32 abre una conexión segura hacia `ws.sinric.pro` (no hay que abrir puertos en el router) y Sinric Pro se conecta con Alexa por medio de su skill. El plan gratuito permite 3 dispositivos; este proyecto usa 2.
 
-**Crear los dispositivos (una vez):**
-1. En sinric.pro crea una cuenta.
-2. En **Devices > Add Device** crea un **Temperature Sensor** llamado *Calentador*.
-3. (Opcional) Crea un **Contact Sensor** llamado *Nivel del calentador*: queda *cerrado* con el nivel normal y se *abre* cuando el nivel baja del porcentaje configurado (25 % por defecto).
-4. En **Credentials** copia el APP KEY y el APP SECRET; en cada dispositivo, su Device ID.
+### 8.1 Qué se le puede decir a Alexa
 
-**Conectar el ESP32:** abre `http://calentador.local/alexa` (o la IP), escribe las claves y presiona **Guardar y reiniciar**. El estado debe cambiar a **CONECTADA**. En el Monitor serie aparece `[ALEXA] Conectado a Sinric Pro`.
+El dispositivo se llama **Calentador** en Alexa. Las frases de "Directos" funcionan en cuanto Alexa descubre el dispositivo; las de "Rutinas" hay que crearlas una vez en la app Alexa (sección 8.5).
 
-**Alexa:** en la app Amazon Alexa, *Más > Skills y juegos*, busca **Sinric Pro**, actívala con tu cuenta de sinric.pro y di "Alexa, descubre mis dispositivos".
+**Directos**
 
-- La temperatura se envía 15 s después de conectarse y luego cada 5 minutos (Sinric Pro acepta como máximo un evento de sensor por minuto).
-- El aviso de nivel se envía al conectarse y cada vez que cambia. Sirve para crear una rutina de Alexa ("cuando *Nivel del calentador* se abra, anunciar...").
-- **Las claves no deben subirse al repositorio**: se guardan solo en la memoria NVS del ESP32, y las páginas muestran solo el inicio del APP KEY.
+| Frase | Qué hace |
+|---|---|
+| "Alexa, ¿cuál es la temperatura del calentador?" | Dice la temperatura del agua |
+| "Alexa, ¿cuál es el nivel del calentador?" | Dice el nivel del tanque en % |
+| "Alexa, enciende el calentador" | Despierta el ESP32 **15 minutos** |
+| "Alexa, pon el tiempo despierto del calentador en 30" | Lo despierta los minutos que digas (1 a 60) |
+| "Alexa, apaga el calentador" | Lo pone en reposo de inmediato |
+| "Alexa, ¿está encendido el calentador?" | Dice si está despierto o en reposo |
 
-## 9. Puente Tuya (Smart Life)
+**Rutinas**
+
+| Frase | Qué hace |
+|---|---|
+| "Alexa, ¿qué temperatura tiene el agua?" | Dice la temperatura |
+| "Alexa, ¿qué tan lleno está el tanque?" | Dice el nivel |
+| "Alexa, ¿cómo está el calentador?" | Dice la temperatura y el nivel |
+| "Alexa, despierta el calentador" | Despierta 15 minutos |
+| "Alexa, despierta el calentador 5 / 10 / 30 / 60 minutos" | Despierta ese tiempo |
+| "Alexa, duerme el calentador" | Reposo |
+| "Alexa, en 1 / 2 / 5 / 10 / 15 / 30 minutos avísame la temperatura" | Espera y dice la temperatura |
+| "Alexa, en 1 / 2 / 5 / 10 / 15 / 30 minutos avísame el nivel" | Espera y dice el nivel |
+
+**Automático:** cuando el nivel baja de 25 %, Alexa anuncia "El nivel del calentador está bajo" y llega una notificación a la app Sinric Pro.
+
+> Alexa contesta con **el último dato que mandó el ESP32**. El ESP32 revisa los sensores cada minuto (también en reposo) y manda la temperatura cada 5 minutos o en cuanto cambia 1 °C, y el nivel en cuanto cambia 2 %. Las rutinas de "en N minutos" solo existen para los tiempos de la tabla.
+
+### 8.2 Crear la plantilla "Calentador" en Sinric Pro (una vez)
+
+1. Entra a [portal.sinric.pro](https://portal.sinric.pro) con tu cuenta (si no tienes, créala gratis).
+2. En el menú de la izquierda entra a **Device Templates** y toca **Add Device Template**.
+3. **Name:** `Calentador`. **Description:** `Calentador solar`. **Device Type:** *Water Heater* (si no aparece, *Other*).
+4. En **Capabilities** agrega, **en este orden** (el orden importa: Sinric numera los Range como `rangeInstance1`, `rangeInstance2`):
+
+   | # | Capacidad | Configuración |
+   |---|---|---|
+   | 1 | **Power** | Sin configuración |
+   | 2 | **Range** | Locale **Spanish**, Range Name **`Nivel`**, mínimo `0`, máximo `100`, precisión `1`, unidad **Percent**, marca **Non Controllable** |
+   | 3 | **Range** | Locale **Spanish**, Range Name **`Tiempo despierto`**, mínimo `0`, máximo `60`, precisión `1`, unidad **Minutes** (si no hay, sin unidad). **No** marques Non Controllable |
+   | 4 | **Temperature Sensor** | Sin configuración |
+   | 5 | **Push Notification** | Sin configuración |
+
+5. Guarda la plantilla.
+
+### 8.3 Crear los dispositivos (una vez)
+
+1. **Devices > Add Device**:
+   - **Name:** `Calentador` (es el nombre que usa Alexa; escríbelo así).
+   - **Device Type:** en *Custom Devices* elige la plantilla **Calentador**.
+   - **Room:** la que quieras. Guarda.
+2. (Recomendado) Otro dispositivo para el aviso de nivel bajo:
+   - **Name:** `Nivel bajo`. **Device Type:** **Contact Sensor**. Guarda.
+   - Queda *cerrado* con el nivel normal y se *abre* cuando el nivel baja de 25 %.
+3. Si tenías el **Temperature Sensor** de la versión 2.3.0, **bórralo**: ya no se usa y ocupa uno de los 3 lugares gratis.
+4. Anota (sin compartirlos):
+   - En **Credentials**: el **APP KEY** y el **APP SECRET**.
+   - En cada dispositivo: su **Device ID** (24 caracteres).
+
+### 8.4 Conectar el ESP32
+
+1. Carga el firmware 2.4.0 (sección 5).
+2. Desde una computadora o celular en la misma red, abre `http://calentador.local/alexa` (o `http://<IP>/alexa`).
+3. Escribe el **APP KEY**, el **APP SECRET**, el **Device ID del dispositivo Calentador** y el **Device ID del sensor de nivel bajo**. Presiona **Guardar y reiniciar**.
+4. Espera unos 20 segundos y vuelve a abrir la página: el estado debe decir **CONECTADA**, y en "Última temperatura" y "Último nivel" deben aparecer valores.
+5. En el Monitor serie (115200) aparecen:
+   `[ALEXA] Conectado a Sinric Pro (Alexa lista)`, `[ALEXA] Temperatura enviada: ...` y `[ALEXA] Nivel enviado: ... %`.
+
+> **Las claves no se suben al repositorio ni se mandan por chat.** Se guardan solo en la memoria NVS del ESP32, y las páginas muestran solo el inicio del APP KEY.
+
+### 8.5 Configurar la app Alexa (en el celular del dueño del Echo)
+
+**Vincular Sinric Pro (una vez):**
+1. Abre la app **Amazon Alexa** > **Más** > **Skills y juegos**.
+2. Busca **Sinric Pro** y toca **Activar para usar**. Inicia sesión con la cuenta de sinric.pro y autoriza.
+3. Di **"Alexa, descubre mis dispositivos"**. Deben aparecer **Calentador** y **Nivel bajo**.
+4. Prueba: **"Alexa, ¿cuál es la temperatura del calentador?"** y **"Alexa, ¿cuál es el nivel del calentador?"**.
+
+**Crear una rutina** (se repite para cada frase de la tabla de rutinas):
+1. App Alexa > **Más** > **Rutinas** > **+**.
+2. **Nombre de la rutina:** por ejemplo `Temperatura del agua`.
+3. **Cuando esto ocurra** > **Voz** > escribe la frase **sin** "Alexa", por ejemplo `qué temperatura tiene el agua`. Guarda.
+4. **Agregar acción** > **Personalizado** > escribe el comando que Alexa debe ejecutar (ver la tabla). Guarda.
+5. Elige en qué Echo responde (o "El dispositivo con el que hablas") y **Guardar**.
+
+| Rutina (frase de voz) | Acciones, en orden |
+|---|---|
+| `qué temperatura tiene el agua` | Personalizado: `cuál es la temperatura del calentador` |
+| `qué tan lleno está el tanque` | Personalizado: `cuál es el nivel del calentador` |
+| `cómo está el calentador` | Personalizado: `cuál es la temperatura del calentador`; Personalizado: `cuál es el nivel del calentador` |
+| `despierta el calentador` | Hogar digital > Calentador > Encender |
+| `despierta el calentador 5 minutos` (y 10, 30, 60) | Personalizado: `pon el tiempo despierto del calentador en 5` (10, 30, 60) |
+| `duerme el calentador` | Hogar digital > Calentador > Apagar |
+| `en 2 minutos avísame la temperatura` (y 1, 5, 10, 15, 30) | Esperar: 2 minutos; Personalizado: `cuál es la temperatura del calentador` |
+| `en 2 minutos avísame el nivel` (y 1, 5, 10, 15, 30) | Esperar: 2 minutos; Personalizado: `cuál es el nivel del calentador` |
+
+**Aviso de nivel bajo (automático):**
+1. **Rutinas** > **+** > **Cuando esto ocurra** > **Hogar digital** > **Nivel bajo** > **Abierto**.
+2. **Agregar acción** > **Alexa dirá** > **Personalizado** > `El nivel del calentador está bajo`.
+3. Elige el Echo donde se anuncia y guarda.
+
+### 8.6 Si algo no funciona
+
+| Síntoma | Qué revisar |
+|---|---|
+| `/alexa` dice SIN CONEXIÓN | Que las claves estén completas (APP SECRET de 73 caracteres) y que el ESP32 tenga internet |
+| Alexa no encuentra el Calentador | Que la skill Sinric Pro esté activada con la **misma** cuenta; repetir "descubre mis dispositivos" |
+| Alexa dice que el dispositivo no responde | Que el ESP32 esté encendido y `/alexa` diga CONECTADA |
+| Alexa no entiende "cuál es el nivel del calentador" | Revisar que la capacidad Range "Nivel" tenga **Locale Spanish**; si se cambió la plantilla, borrar el Calentador de la app Alexa y volver a descubrir |
+| Alexa dice un dato viejo | Normal hasta 5 minutos en temperatura; revisar "Última temperatura" en `/alexa` |
+| "pon el tiempo despierto..." no hace nada | Que el segundo Range se llame exactamente `Tiempo despierto` y **no** sea Non Controllable |
+
+## 9. Puente Tuya (Smart Life) (en pausa)
+
+> **En pausa.** El docente pidió que el sistema use **un solo ESP32**, así que el puente Tuya no forma parte de la versión actual. Se conservan el código y las instrucciones para retomarlo después; todo lo que sigue describe cómo funcionaba y cómo se probó.
 
 ### 9.1 Qué hace
 
