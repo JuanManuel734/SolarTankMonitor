@@ -17,8 +17,8 @@
      desde el navegador o la app Delphi.
    - ALEXA a través de Sinric Pro (v2.4.0): un dispositivo "Calentador"
      (plantilla personalizada, ver Calentador.h) con temperatura, nivel en
-     %, encendido/apagado (despertar/dormir) y tiempo despierto, más un
-     sensor de contacto opcional "Nivel bajo" para las rutinas de Alexa.
+     % y tiempo despierto (despertar/dormir), más un sensor de contacto
+     opcional "Nivel bajo" para las rutinas de Alexa.
      Las claves NO van en el código: se capturan en la página /alexa y se
      guardan en la memoria del ESP32 (NVS).
    - Ajuste de temperatura de un punto (v2.3.0): en /calibracion se
@@ -64,14 +64,17 @@
          * "¿cuál es la temperatura del calentador?" (cada 5 min o si cambia
            1 °C o más)
          * "¿cuál es el nivel del calentador?" (se manda al cambiar 2 % o más)
-         * "enciende el calentador" -> despierto 15 minutos
          * "pon el tiempo despierto del calentador en N" -> despierto N min
-         * "apaga el calentador" -> reposo inmediato
-         * notificación en la app Sinric Pro cuando el nivel es bajo.
+           (1 a 60); en 0 -> reposo inmediato. Las rutinas "despierta el
+           calentador" (15 min) y "duerme el calentador" usan esta orden.
+         * "¿cuál es el tiempo despierto del calentador?" -> minutos que
+           le quedan despierto (0 = en reposo).
+       La plantilla usa solo 3 capacidades (límite del plan gratuito).
      - Los sensores se revisan cada minuto para Alexa aunque el ESP32 esté
        en reposo (no cuenta como actividad).
-     - Alexa ve el estado real: si el ESP32 se duerme o despierta por la
-       app o la web, se le avisa a Sinric Pro.
+     - Alexa ve el estado real: los minutos que le quedan despierto se
+       avisan a Sinric Pro cada vez que cambian (también si el ESP32 se
+       duerme o despierta por la app o la web).
      - La página /alexa pide el ID del dispositivo "Calentador" en lugar
        del ID del sensor de temperatura.
 
@@ -187,7 +190,6 @@ const unsigned long ALEXA_FIRST_EVENT_MS = 15UL * 1000UL;        // tras conecta
 const float ALEXA_TEMP_DELTA  = 1.0;   // °C: cambio que se manda antes de los 5 min
 const int   ALEXA_LEVEL_DELTA = 2;     // %: cambio de nivel que se manda
 const int DEFAULT_LOW_LEVEL_PCT = 25;  // por debajo de esto: "nivel bajo"
-const int ALEXA_WAKE_DEFAULT_MIN = 15; // "Alexa, enciende el calentador"
 
 String spAppKey;        // APP KEY de la cuenta de Sinric Pro (36 caracteres)
 String spAppSecret;     // APP SECRET (73 caracteres)
@@ -205,7 +207,7 @@ bool alexaFirstEventPending = false;
 float alexaLastTemp = NAN;          // última temperatura enviada
 int   alexaLastLevel = -1;          // último nivel enviado (%), -1 = ninguno
 int   alexaLastLevelLow = -1;       // -1 = aún no enviado, 0 = normal, 1 = bajo
-int   alexaPowerReported = -1;      // último estado avisado a Alexa (1 = despierto)
+int   alexaMinutesReported = -1;    // últimos minutos despierto avisados a Alexa
 unsigned long restartAtMs = 0;      // reinicio programado (0 = ninguno)
 
 // =====================================================
@@ -604,7 +606,7 @@ void handleResetWifi() {
 // lecturas y recibe las órdenes. No hay que abrir puertos en el router.
 //
 //  - Dispositivo "Calentador" (plantilla personalizada, ver Calentador.h):
-//    temperatura, nivel en %, encender/apagar y tiempo despierto.
+//    temperatura, nivel en % y tiempo despierto (despertar/dormir).
 //  - Dispositivo "Nivel bajo" (opcional, Contact Sensor):
 //    Cerrado = nivel normal; Abierto = nivel bajo (menor a spLowLevel %).
 //    Sirve para la rutina de Alexa que anuncia el nivel bajo.
@@ -631,63 +633,53 @@ void requestSleep() {
   sleepRequested = true;
 }
 
-// "Alexa, enciende / apaga el calentador"
-bool alexaOnPowerState(const String &deviceId, bool &state) {
-  if (state) {
-    wakeForMinutes(ALEXA_WAKE_DEFAULT_MIN);
-    Serial.println("[ALEXA] Encender -> despierto 15 minutos");
-  } else {
-    requestSleep();
-    Serial.println("[ALEXA] Apagar -> reposo");
-  }
-  alexaPowerReported = state ? 1 : 0;   // Alexa ya conoce este estado
-  return true;
+// Minutos que le quedan despierto (0 = en reposo), redondeados hacia arriba.
+int minutosDespierto() {
+  if (powerState != STATE_ACTIVE) return 0;
+  return (int)((awakeRemainingSeconds() + 59UL) / 60UL);
 }
 
-// "Alexa, pon el tiempo despierto del calentador en 30"
+// "Alexa, pon el tiempo despierto del calentador en 30" (0 = dormir)
 bool alexaOnRangeValue(const String &deviceId, const String &instance, int &value) {
   if (instance != RANGO_TIEMPO) return false;   // el nivel solo se consulta
   if (value <= 0) {
     requestSleep();
     value = 0;
-    alexaPowerReported = 0;
     Serial.println("[ALEXA] Tiempo despierto 0 -> reposo");
   } else {
     if (value > (int)MAX_WAKE_MINUTES) value = MAX_WAKE_MINUTES;
     wakeForMinutes(value);
-    alexaPowerReported = 1;
     Serial.printf("[ALEXA] Tiempo despierto -> %d minutos\n", value);
   }
+  alexaMinutesReported = value;   // Alexa ya conoce este valor
   return true;
 }
 
 // "Alexa, sube / baja el tiempo despierto del calentador"
 bool alexaOnAdjustRangeValue(const String &deviceId, const String &instance, int &delta) {
   if (instance != RANGO_TIEMPO) return false;
-  long actual = (long)((awakeRemainingSeconds() + 59UL) / 60UL);
-  long nuevo = actual + delta;
-  if (nuevo <= 0) { requestSleep(); delta = 0; alexaPowerReported = 0; }
+  long nuevo = (long)minutosDespierto() + delta;
+  if (nuevo <= 0) { requestSleep(); nuevo = 0; }
   else {
     if (nuevo > (long)MAX_WAKE_MINUTES) nuevo = MAX_WAKE_MINUTES;
     wakeForMinutes(nuevo);
-    delta = (int)nuevo;   // se devuelve el valor absoluto
-    alexaPowerReported = 1;
   }
+  delta = (int)nuevo;   // se devuelve el valor absoluto
+  alexaMinutesReported = (int)nuevo;
   return true;
 }
 
-// Avisa a Alexa si el ESP32 se durmió o despertó por otra vía
-// (tiempo agotado, app, web).
-void alexaSyncPowerState() {
+// Avisa a Alexa los minutos que le quedan despierto cada vez que cambian
+// (cuenta regresiva, reposo, o despertar por la app o la web).
+void alexaSyncAwakeTime() {
   if (!spTankId.length() || !SinricPro.isConnected()) return;
-  int ahora = (powerState == STATE_ACTIVE) ? 1 : 0;
-  if (ahora == alexaPowerReported) return;
+  if (sleepRequested) return;                 // se avisará ya dormido
+  int minutos = minutosDespierto();
+  if (minutos == alexaMinutesReported) return;
   Calentador &cal = SinricPro[spTankId];
-  if (cal.sendPowerStateEvent(ahora == 1)) {
-    int minutos = ahora ? (int)((awakeRemainingSeconds() + 59UL) / 60UL) : 0;
-    cal.sendRangeValueEvent(RANGO_TIEMPO, minutos);
-    alexaPowerReported = ahora;
-    Serial.printf("[ALEXA] Estado avisado: %s\n", ahora ? "despierto" : "reposo");
+  if (cal.sendRangeValueEvent(RANGO_TIEMPO, minutos)) {
+    alexaMinutesReported = minutos;
+    Serial.printf("[ALEXA] Tiempo despierto avisado: %d min\n", minutos);
   }
 }
 
@@ -740,10 +732,6 @@ void alexaSendReadings(bool force) {
         ok = contact.sendContactEvent(low == 0);
       }
       if (ok) {
-        if (low == 1 && alexaLastLevelLow == 0 && spTankId.length()) {
-          Calentador &cal = SinricPro[spTankId];
-          cal.sendPushNotification("Nivel bajo del calentador: " + String(lvl) + " %");
-        }
         alexaLastLevelLow = low;
         alexaLastEventMs = now;
         Serial.printf("[ALEXA] Nivel %d %% -> %s\n", lvl, low ? "BAJO" : "normal");
@@ -766,7 +754,7 @@ void alexaHandle() {
   } else if (now - alexaLastCheckMs >= ALEXA_CHECK_MS) {
     alexaSendReadings(false);
   }
-  alexaSyncPowerState();
+  alexaSyncAwakeTime();
 }
 
 // Lee un texto de la NVS sin llenar el Monitor serie de avisos si la
@@ -792,7 +780,6 @@ void setupAlexa() {
   // Crear los dispositivos en la librería antes de begin()
   if (spTankId.length()) {
     Calentador &cal = SinricPro[spTankId];
-    cal.onPowerState(alexaOnPowerState);
     cal.onRangeValue(RANGO_TIEMPO, alexaOnRangeValue);
     cal.onAdjustRangeValue(RANGO_TIEMPO, alexaOnAdjustRangeValue);
   }
@@ -802,7 +789,7 @@ void setupAlexa() {
     Serial.println("[ALEXA] Conectado a Sinric Pro (Alexa lista)");
     alexaConnectedAt = millis();
     alexaFirstEventPending = true;
-    alexaPowerReported = -1;   // volver a avisar el estado
+    alexaMinutesReported = -1;   // volver a avisar el tiempo despierto
   });
   SinricPro.onDisconnected([]() {
     Serial.println("[ALEXA] Desconectado de Sinric Pro");

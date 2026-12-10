@@ -525,7 +525,7 @@ const char WEB_ALEXA[] PROGMEM = R"HTML(
 <h2>¿Cómo se conecta?</h2>
 <ol>
 <li>Crea una cuenta gratuita en <b>sinric.pro</b>.</li>
-<li>En <b>Device Templates</b> crea la plantilla <b>Calentador</b> con estas capacidades, en este orden: <b>Power</b>, <b>Range</b> "Nivel" (0 a 100 %, solo consulta), <b>Range</b> "Tiempo despierto" (0 a 60 minutos), <b>Temperature Sensor</b> y <b>Push Notification</b>. Los pasos completos están en el README.</li>
+<li>En <b>Plantillas de dispositivos</b> crea la plantilla <b>Calentador</b> con estas 3 capacidades, en este orden: <b>Range</b> "Nivel" (0 a 100 %, no controlable), <b>Range</b> "Tiempo despierto" (0 a 60 minutos) y <b>Temperature Sensor</b>. En el portal traducido, Range aparece como "Abarcar". Los pasos completos están en el README.</li>
 <li>En <b>Devices &gt; Add Device</b> crea un dispositivo con esa plantilla llamado <b>Calentador</b>.</li>
 <li>(Opcional) Crea otro de tipo <b>Contact Sensor</b> llamado <b>Nivel bajo</b>: queda <i>cerrado</i> con el nivel normal y se <i>abre</i> cuando el nivel baja del porcentaje indicado abajo. Sirve para que Alexa lo anuncie.</li>
 <li>En <b>Credentials</b> copia el <b>APP KEY</b> y el <b>APP SECRET</b>; en cada dispositivo copia su <b>Device ID</b>. Escríbelos aquí y guarda.</li>

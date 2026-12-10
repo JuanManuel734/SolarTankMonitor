@@ -8,9 +8,9 @@ Instituto Tecnológico de Tlajomulco, Ingeniería en Sistemas Computacionales.
 ## Guía rápida para revisar el proyecto
 
 **Novedades de la versión 2.4.0**
-- **Alexa ampliada** con un solo dispositivo de Sinric Pro, *Calentador*: Alexa dice la temperatura y el **nivel en %**, y despierta o duerme al ESP32 por voz (15 minutos por defecto, o los minutos que se le digan). Más de 20 frases con rutinas, incluidas "¿qué tan lleno está el tanque?" y "en 5 minutos avísame la temperatura" (ver [8. Alexa](#8-alexa-sinric-pro)).
-- Aviso de **nivel bajo**: Alexa lo anuncia y llega una notificación a la app Sinric Pro.
-- Los sensores se revisan cada minuto para Alexa aunque el ESP32 esté en reposo, y Alexa ve si el ESP32 está despierto o en reposo.
+- **Alexa ampliada** con un solo dispositivo de Sinric Pro, *Calentador*: Alexa dice la temperatura y el **nivel en %**, y despierta o duerme al ESP32 por voz (15 minutos por defecto, o los minutos que se le digan). La plantilla usa 3 capacidades, el máximo del plan gratuito de Sinric Pro. Más de 20 frases con rutinas, incluidas "¿qué tan lleno está el tanque?" y "en 5 minutos avísame la temperatura" (ver [8. Alexa](#8-alexa-sinric-pro)).
+- Aviso de **nivel bajo**: Alexa lo anuncia en el Echo.
+- Los sensores se revisan cada minuto para Alexa aunque el ESP32 esté en reposo, y Alexa sabe cuántos minutos le quedan despierto (0 = en reposo).
 - La página `/alexa` pide el ID del dispositivo *Calentador* (plantilla personalizada) en lugar del sensor de temperatura.
 - Firmware en `SolarTankMonitor_v2_4_0/` (tres archivos: `.ino`, `paginas_web.h` y `Calentador.h`).
 - **Un solo ESP32**: el puente Tuya queda en pausa ([9. Puente Tuya](#9-puente-tuya-smart-life-en-pausa)).
@@ -139,8 +139,8 @@ En *deep sleep* el radio Wi-Fi se apaga, así que el ESP32 ya no podría recibir
 | ACTIVO | 80 MHz (fijo) | Siempre encendido (`WIFI_PS_NONE`) | Al recibir peticiones |
 | REPOSO | 80 MHz (fijo) | Siempre encendido (`WIFI_PS_NONE`) | Solo una lectura por minuto para Alexa (si está configurada) |
 
-- **Cuándo entra en reposo:** tras 60 s sin peticiones (`IDLE_TIMEOUT_MS`), con `/sleep`, o con "Alexa, apaga el calentador".
-- **Cómo se despierta:** con **cualquier petición HTTP**. Se atiende de inmediato porque el Wi-Fi nunca se apaga. Con `/wake?min=N` además se mantiene activo N minutos. Con Alexa: "enciende el calentador" (15 minutos) o "pon el tiempo despierto del calentador en N" (N minutos, de 1 a 60).
+- **Cuándo entra en reposo:** tras 60 s sin peticiones (`IDLE_TIMEOUT_MS`), con `/sleep`, o con "Alexa, pon el tiempo despierto del calentador en 0".
+- **Cómo se despierta:** con **cualquier petición HTTP**. Se atiende de inmediato porque el Wi-Fi nunca se apaga. Con `/wake?min=N` además se mantiene activo N minutos. Con Alexa: "pon el tiempo despierto del calentador en N" (N minutos, de 1 a 60), o la rutina "despierta el calentador" (15 minutos).
 - **Por qué no se usa modem sleep ni light sleep:** se probó apagar el radio entre beacons y el ESP32 dejaba de responder bien a las páginas web. Por eso el Wi-Fi se queda siempre encendido.
 - **Por qué el CPU ya no cambia de frecuencia (v2.2.1):** en la v2.2.0 el CPU bajaba de 240 a 80 MHz con `setCpuFrequencyMhz()` con el Wi-Fi encendido, y el ESP32 dejaba de responder después de entrar en reposo. Ahora se fija a 80 MHz una sola vez en `setup()`, antes de iniciar el Wi-Fi (`CPU_FREQ_MHZ`), y el reposo solo deja de leer los sensores.
 
@@ -293,10 +293,9 @@ El dispositivo se llama **Calentador** en Alexa. Las frases de "Directos" funcio
 |---|---|
 | "Alexa, ¿cuál es la temperatura del calentador?" | Dice la temperatura del agua |
 | "Alexa, ¿cuál es el nivel del calentador?" | Dice el nivel del tanque en % |
-| "Alexa, enciende el calentador" | Despierta el ESP32 **15 minutos** |
 | "Alexa, pon el tiempo despierto del calentador en 30" | Lo despierta los minutos que digas (1 a 60) |
-| "Alexa, apaga el calentador" | Lo pone en reposo de inmediato |
-| "Alexa, ¿está encendido el calentador?" | Dice si está despierto o en reposo |
+| "Alexa, pon el tiempo despierto del calentador en 0" | Lo pone en reposo de inmediato |
+| "Alexa, ¿cuál es el tiempo despierto del calentador?" | Dice cuántos minutos le quedan despierto (0 = en reposo) |
 
 **Rutinas**
 
@@ -311,37 +310,37 @@ El dispositivo se llama **Calentador** en Alexa. Las frases de "Directos" funcio
 | "Alexa, en 1 / 2 / 5 / 10 / 15 / 30 minutos avísame la temperatura" | Espera y dice la temperatura |
 | "Alexa, en 1 / 2 / 5 / 10 / 15 / 30 minutos avísame el nivel" | Espera y dice el nivel |
 
-**Automático:** cuando el nivel baja de 25 %, Alexa anuncia "El nivel del calentador está bajo" y llega una notificación a la app Sinric Pro.
+**Automático:** cuando el nivel baja de 25 %, Alexa anuncia "El nivel del calentador está bajo".
 
 > Alexa contesta con **el último dato que mandó el ESP32**. El ESP32 revisa los sensores cada minuto (también en reposo) y manda la temperatura cada 5 minutos o en cuanto cambia 1 °C, y el nivel en cuanto cambia 2 %. Las rutinas de "en N minutos" solo existen para los tiempos de la tabla.
 
 ### 8.2 Crear la plantilla "Calentador" en Sinric Pro (una vez)
 
+El plan gratuito permite **3 capacidades por plantilla**, justo las que usa el calentador. El portal puede salir traducido al español: ahí *Range* aparece como **"Abarcar"**.
+
 1. Entra a [portal.sinric.pro](https://portal.sinric.pro) con tu cuenta (si no tienes, créala gratis).
-2. En el menú de la izquierda entra a **Device Templates** y toca **Add Device Template**.
-3. **Name:** `Calentador`. **Description:** `Calentador solar`. **Device Type:** *Water Heater* (si no aparece, *Other*).
-4. En **Capabilities** agrega, **en este orden** (el orden importa: Sinric numera los Range como `rangeInstance1`, `rangeInstance2`):
+2. En el menú de la izquierda entra a **Plantillas de dispositivos** (*Device Templates*) y agrega una plantilla nueva.
+3. **Basic Info:** **Template Name** `Calentador`, **Description** `Calentador solar`, **Device Type** **Otro** (no hay tipo "calentador"; el aviso de Google Home no importa).
+4. **Capabilities:** agrega estas tres **en este orden** (el orden importa: Sinric numera los Range como `rangeInstance1` y `rangeInstance2`):
 
-   | # | Capacidad | Configuración |
+   | # | Capacidad (en español sale como) | Configuración |
    |---|---|---|
-   | 1 | **Power** | Sin configuración |
-   | 2 | **Range** | Locale **Spanish**, Range Name **`Nivel`**, mínimo `0`, máximo `100`, precisión `1`, unidad **Percent**, marca **Non Controllable** |
-   | 3 | **Range** | Locale **Spanish**, Range Name **`Tiempo despierto`**, mínimo `0`, máximo `60`, precisión `1`, unidad **Minutes** (si no hay, sin unidad). **No** marques Non Controllable |
-   | 4 | **Temperature Sensor** | Sin configuración |
-   | 5 | **Push Notification** | Sin configuración |
+   | 1 | **Range** ("Abarcar") | Idioma **Español**, nombre **`Nivel`**, mínimo `0`, máximo `100`, precisión `1`, unidad **Porcentaje**, marca **No controlable** (*Non Controllable*) |
+   | 2 | **Range** ("Abarcar") | Idioma **Español**, nombre **`Tiempo despierto`**, mínimo `0`, máximo `60`, precisión `1`, unidad **Minutos** (si no hay, sin unidad). **No** marques No controlable |
+   | 3 | **Temperature Sensor** ("Sensor de temperatura") | Sin configuración |
 
-5. Guarda la plantilla.
+5. Guarda la plantilla. El portal pregunta si quieres crear un dispositivo con ella: puedes decir que sí y seguir con el paso 8.3.1.
 
 ### 8.3 Crear los dispositivos (una vez)
 
 1. **Devices > Add Device**:
    - **Name:** `Calentador` (es el nombre que usa Alexa; escríbelo así).
-   - **Device Type:** en *Custom Devices* elige la plantilla **Calentador**.
+   - **Device Type:** en *Dispositivos personalizados* (*Custom Devices*) elige la plantilla **Calentador**.
    - **Room:** la que quieras. Guarda.
 2. (Recomendado) Otro dispositivo para el aviso de nivel bajo:
    - **Name:** `Nivel bajo`. **Device Type:** **Contact Sensor**. Guarda.
    - Queda *cerrado* con el nivel normal y se *abre* cuando el nivel baja de 25 %.
-3. Si tenías el **Temperature Sensor** de la versión 2.3.0, **bórralo**: ya no se usa y ocupa uno de los 3 lugares gratis.
+3. Si tenías el **Temperature Sensor** "Calentador" de la versión 2.3.0, **bórralo**: ya no se usa y ocupa uno de los 3 lugares gratis. Si ya tenías el **Contact Sensor** de la 2.3.0 (por ejemplo "Nivel del calentador"), **no lo borres**: sirve igual y conserva su Device ID.
 4. Anota (sin compartirlos):
    - En **Credentials**: el **APP KEY** y el **APP SECRET**.
    - En cada dispositivo: su **Device ID** (24 caracteres).
@@ -360,10 +359,11 @@ El dispositivo se llama **Calentador** en Alexa. Las frases de "Directos" funcio
 ### 8.5 Configurar la app Alexa (en el celular del dueño del Echo)
 
 **Vincular Sinric Pro (una vez):**
-1. Abre la app **Amazon Alexa** > **Más** > **Skills y juegos**.
-2. Busca **Sinric Pro** y toca **Activar para usar**. Inicia sesión con la cuenta de sinric.pro y autoriza.
-3. Di **"Alexa, descubre mis dispositivos"**. Deben aparecer **Calentador** y **Nivel bajo**.
-4. Prueba: **"Alexa, ¿cuál es la temperatura del calentador?"** y **"Alexa, ¿cuál es el nivel del calentador?"**.
+1. Si en la app Alexa ya existía el **Calentador** de la versión 2.3.0, bórralo primero (**Dispositivos** > Calentador > engrane > **Eliminar**).
+2. Abre la app **Amazon Alexa** > **Más** > **Skills y juegos**.
+3. Busca **Sinric Pro** y toca **Activar para usar** (si ya estaba activada, no hace falta). Inicia sesión con la cuenta de sinric.pro y autoriza.
+4. Di **"Alexa, descubre mis dispositivos"**. Deben aparecer **Calentador** y el sensor de nivel bajo.
+5. Prueba: **"Alexa, ¿cuál es la temperatura del calentador?"** y **"Alexa, ¿cuál es el nivel del calentador?"**.
 
 **Crear una rutina** (se repite para cada frase de la tabla de rutinas):
 1. App Alexa > **Más** > **Rutinas** > **+**.
@@ -377,14 +377,14 @@ El dispositivo se llama **Calentador** en Alexa. Las frases de "Directos" funcio
 | `qué temperatura tiene el agua` | Personalizado: `cuál es la temperatura del calentador` |
 | `qué tan lleno está el tanque` | Personalizado: `cuál es el nivel del calentador` |
 | `cómo está el calentador` | Personalizado: `cuál es la temperatura del calentador`; Personalizado: `cuál es el nivel del calentador` |
-| `despierta el calentador` | Hogar digital > Calentador > Encender |
+| `despierta el calentador` | Personalizado: `pon el tiempo despierto del calentador en 15` |
 | `despierta el calentador 5 minutos` (y 10, 30, 60) | Personalizado: `pon el tiempo despierto del calentador en 5` (10, 30, 60) |
-| `duerme el calentador` | Hogar digital > Calentador > Apagar |
+| `duerme el calentador` | Personalizado: `pon el tiempo despierto del calentador en 0` |
 | `en 2 minutos avísame la temperatura` (y 1, 5, 10, 15, 30) | Esperar: 2 minutos; Personalizado: `cuál es la temperatura del calentador` |
 | `en 2 minutos avísame el nivel` (y 1, 5, 10, 15, 30) | Esperar: 2 minutos; Personalizado: `cuál es el nivel del calentador` |
 
 **Aviso de nivel bajo (automático):**
-1. **Rutinas** > **+** > **Cuando esto ocurra** > **Hogar digital** > **Nivel bajo** > **Abierto**.
+1. **Rutinas** > **+** > **Cuando esto ocurra** > **Hogar digital** > **Nivel bajo** (o el nombre que tenga tu Contact Sensor) > **Abierto**.
 2. **Agregar acción** > **Alexa dirá** > **Personalizado** > `El nivel del calentador está bajo`.
 3. Elige el Echo donde se anuncia y guarda.
 
@@ -395,9 +395,10 @@ El dispositivo se llama **Calentador** en Alexa. Las frases de "Directos" funcio
 | `/alexa` dice SIN CONEXIÓN | Que las claves estén completas (APP SECRET de 73 caracteres) y que el ESP32 tenga internet |
 | Alexa no encuentra el Calentador | Que la skill Sinric Pro esté activada con la **misma** cuenta; repetir "descubre mis dispositivos" |
 | Alexa dice que el dispositivo no responde | Que el ESP32 esté encendido y `/alexa` diga CONECTADA |
-| Alexa no entiende "cuál es el nivel del calentador" | Revisar que la capacidad Range "Nivel" tenga **Locale Spanish**; si se cambió la plantilla, borrar el Calentador de la app Alexa y volver a descubrir |
+| Alexa no entiende "cuál es el nivel del calentador" | Revisar que la capacidad Range "Nivel" tenga **Idioma Español** (Locale Spanish); si se cambió la plantilla, borrar el Calentador de la app Alexa y volver a descubrir |
 | Alexa dice un dato viejo | Normal hasta 5 minutos en temperatura; revisar "Última temperatura" en `/alexa` |
-| "pon el tiempo despierto..." no hace nada | Que el segundo Range se llame exactamente `Tiempo despierto` y **no** sea Non Controllable |
+| "pon el tiempo despierto..." no hace nada | Que el segundo Range se llame exactamente `Tiempo despierto` y **no** sea No controlable |
+| Sinric no deja agregar más capacidades | El plan gratuito permite 3 por plantilla: deja solo las de la tabla 8.2 |
 
 ## 9. Puente Tuya (Smart Life) (en pausa)
 
