@@ -1,18 +1,25 @@
 # SolarTankMonitor · Monitor del calentador solar
 
-Sistema de monitoreo de **temperatura y nivel de agua** para un calentador solar doméstico. Usa una sonda SHNGki de 4 hilos (montaje lateral), un ESP32 DevKit v1, una **app multiplataforma** (Windows y Android) hecha en Delphi/FireMonkey, **páginas web** servidas por el propio ESP32, y **Alexa** (por medio de Sinric Pro), todo con **un solo ESP32**. El *puente Tuya* (un segundo ESP32 para la app Smart Life) está **en pausa**: su código se conserva en `PuenteTuya/` para retomarlo después.
+Sistema de monitoreo de **temperatura y nivel de agua** para un calentador solar doméstico. Usa una sonda SHNGki de 4 hilos (montaje lateral), un ESP32 DevKit v1, una **app multiplataforma** (Windows y Android) hecha en Delphi/FireMonkey, **páginas web** servidas por el propio ESP32, un **widget de escritorio para Windows** con ícono en la bandeja, y **Alexa** (por medio de Sinric Pro), todo con **un solo ESP32**. El *puente Tuya* (un segundo ESP32 para la app Smart Life) está **en pausa**: su código se conserva en `PuenteTuya/` para retomarlo después.
 
 Equipo: Rodríguez Martínez Alan Mitchel · Segura Ortiz Juan Manuel · Castañón Haro Jesús Isaac
 Instituto Tecnológico de Tlajomulco, Ingeniería en Sistemas Computacionales.
 
 ## Guía rápida para revisar el proyecto
 
+**Novedades de la versión 2.4.1**
+- **Modo simulación** para probar sin sensores (por ejemplo, con un ESP32 sin la sonda): se activa con `http://<IP>/simular?on=1` y se apaga con `?on=0`. El nivel va de 20 a 80 % y la temperatura de 40 a 50 °C, cambiando solos; la web, la app, los widgets y Alexa los ven como lecturas reales (ver [6.1 Modo simulación](#61-modo-simulación)).
+- Firmware en `SolarTankMonitor_v2_4_1/`. La 2.4.0 se queda en `SolarTankMonitor_v2_4_0/` como versión anterior.
+- **Widget de escritorio para Windows** (`WidgetCalentador.exe`): app aparte de la app Delphi, con una ventanita siempre visible (nivel, temperatura y hora) e ícono en la bandeja del sistema. Ver [Widget de escritorio para Windows](#widget-de-escritorio-para-windows).
+- Widget para el **panel de Widgets de Windows 11** (Win+W): en proceso, en `widget-windows/CalentadorWidget/`.
+- **Guía de instalación** para instalar el sistema en otra casa: `docs/Guia_Instalacion_Calentador.pdf` (usa el firmware 2.4.0, sin modo simulación).
+
 **Novedades de la versión 2.4.0**
 - **Alexa ampliada** con un solo dispositivo de Sinric Pro, *Calentador*: Alexa dice la temperatura y el **nivel en %**, y despierta o duerme al ESP32 por voz (15 minutos por defecto, o los minutos que se le digan). La plantilla usa 3 capacidades, el máximo del plan gratuito de Sinric Pro. Más de 20 frases con rutinas, incluidas "¿qué tan lleno está el tanque?" y "en 5 minutos avísame la temperatura" (ver [8. Alexa](#8-alexa-sinric-pro)).
 - Aviso de **nivel bajo**: Alexa lo anuncia en el Echo.
 - Los sensores se revisan cada minuto para Alexa aunque el ESP32 esté en reposo, y Alexa sabe cuántos minutos le quedan despierto (0 = en reposo).
 - La página `/alexa` pide el ID del dispositivo *Calentador* (plantilla personalizada) en lugar del sensor de temperatura.
-- Firmware en `SolarTankMonitor_v2_4_0/` (tres archivos: `.ino`, `paginas_web.h` y `Calentador.h`).
+- Tres archivos de firmware: `.ino`, `paginas_web.h` y `Calentador.h`.
 - **Un solo ESP32**: el puente Tuya queda en pausa ([9. Puente Tuya](#9-puente-tuya-smart-life-en-pausa)).
 
 **Novedades de la versión 2.3.0**
@@ -42,11 +49,11 @@ Instituto Tecnológico de Tlajomulco, Ingeniería en Sistemas Computacionales.
 
 **1. Descargar**
 1. En esta página, presiona el botón verde **Code → Download ZIP** y descomprime el archivo.
-2. Usa la carpeta `SolarTankMonitor_v2_4_0/` **completa**: contiene `SolarTankMonitor_v2_4_0.ino`, `paginas_web.h` y `Calentador.h`, y los tres deben quedar juntos en la misma carpeta. Si solo se descarga el `.ino`, no compila.
+2. Usa la carpeta `SolarTankMonitor_v2_4_1/` **completa**: contiene `SolarTankMonitor_v2_4_1.ino`, `paginas_web.h` y `Calentador.h`, y los tres deben quedar juntos en la misma carpeta. Si solo se descarga el `.ino`, no compila.
 
 **2. Cargar el firmware al ESP32**
 1. En Arduino IDE 2, instala el soporte para **esp32 (Espressif Systems) versión 3.x** y las librerías **WiFiManager (tzapu)**, **SinricPro**, **ArduinoJson 7** y **WebSockets (Markus Sattler)**.
-2. Abre `SolarTankMonitor_v2_4_0/SolarTankMonitor_v2_4_0.ino`. Deben aparecer tres pestañas: el `.ino`, `Calentador.h` y `paginas_web.h`.
+2. Abre `SolarTankMonitor_v2_4_1/SolarTankMonitor_v2_4_1.ino`. Deben aparecer tres pestañas: el `.ino`, `Calentador.h` y `paginas_web.h`.
 3. Elige la placa **ESP32 Dev Module**, en *Herramientas > Partition Scheme* elige **Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)**, elige el puerto **COMx** y presiona **Subir**.
 4. Conéctate a la red **SolarTank-Config** (contraseña `12345678`), abre `http://192.168.4.1` y elige la red Wi-Fi.
 
@@ -58,9 +65,10 @@ Los pasos detallados están en [5. Cargar el firmware](#5-cargar-el-firmware).
 3. Recorre el menú: **Inicio, Monitor, Calibración, Energía, WiFi y Alexa**. Qué revisar en cada una está en [6. Prueba rápida](#6-prueba-rápida).
 
 **4. Revisar la app**
-- **Android:** instala `Monitor tanque solar.apk` (está en la raíz del repositorio), escribe la IP del ESP32 y presiona **Monitorear**. Después agrega el widget **Calentador solar** desde la pantalla de inicio.
+- **Android:** instala `Calentador solar.apk` (está en la raíz del repositorio), escribe la IP del ESP32 y presiona **Monitorear**. Después agrega el widget **Calentador solar** desde la pantalla de inicio.
   - Si Android no deja instalarlo porque ya hay una versión anterior de la app, desinstálala primero: cada computadora firma el APK con una clave distinta.
 - **Windows:** abre `app/MonitorCalentador.dproj` en RAD Studio 13 (Community) y ejecútalo con la plataforma *Windows 32-bit*.
+- **Widget de escritorio (Windows):** abre `widget-windows/CalentadorWidget.slnx` en Visual Studio y ejecuta **CalentadorEscritorio**, o usa el `WidgetCalentador.exe` ya publicado.
 
 Más detalles en [7. App](#7-app-rad-studio-multi-device-application).
 
@@ -71,10 +79,11 @@ Más detalles en [7. App](#7-app-rad-studio-multi-device-application).
 ## Estructura del repositorio
 
 ```
-SolarTankMonitor_v2_4_0/
-├── SolarTankMonitor_v2_4_0.ino Firmware del ESP32 v2.4.0 (lectura, API JSON, reposo, servidor web, Alexa)
+SolarTankMonitor_v2_4_1/
+├── SolarTankMonitor_v2_4_1.ino Firmware del ESP32 v2.4.1 (lectura, API JSON, reposo, servidor web, Alexa, modo simulación)
 ├── Calentador.h                Dispositivo "Calentador" de Sinric Pro (temperatura, nivel, despertar/dormir)
 └── paginas_web.h               HTML/CSS/JS de las páginas web (se compila junto con el .ino)
+SolarTankMonitor_v2_4_0/        Versión anterior (sin modo simulación)
 SolarTankMonitor_v2_3_0/        Versión anterior (Alexa solo con temperatura y nivel bajo)
 PuenteTuya/                     En pausa: segundo ESP32 para Tuya / Smart Life (no se usa en la versión actual)
 ├── PuenteTuya.ino              Firmware del segundo ESP32 (publica los datos en Tuya / Smart Life)
@@ -88,12 +97,20 @@ app/
 ├── iconos/                       Logotipo (logo.svg), iconos de Android, pantallas de carga y .ico de Windows
 ├── widget/                       Widget de Android: código Java, .jar compilado y recursos (res/)
 └── AndroidManifest.template.xml  Plantilla del manifiesto (permite HTTP en red local)
-Monitor tanque solar.apk         App compilada para Android (incluye el widget)
+widget-windows/                  Widgets de Windows (C#, .NET 10), aparte de la app Delphi
+├── CalentadorWidget.slnx          Solución de Visual Studio
+├── CalentadorEscritorio/          Widget de escritorio con ícono en la bandeja (WidgetCalentador.exe)
+├── CalentadorWidget/              Widget del panel de Widgets de Windows 11 (en proceso) y DatosWidget.cs, compartido
+├── VistaPrevia/                   Vista previa de la tarjeta del panel de Windows 11, sin instalarlo
+├── registrar.ps1                  Registra el widget del panel de Windows 11 (requiere Modo de programador)
+└── README.md                      Detalle de los widgets de Windows
+Calentador solar.apk             App compilada para Android (incluye el widget)
 Guia_Uso_App_y_Web.pdf           Guía de uso de la app y de las páginas web
 Guia_Cambio_IP_ESP32.pdf         Guía para cambiar la IP del ESP32
 docs/
 ├── Manual_Tecnico_CalentadorSolar.docx  Diagramas, circuito, construcción y software
-└── Manual_Usuario_CalentadorSolar.docx  Instalación paso a paso y uso
+├── Manual_Usuario_CalentadorSolar.docx  Instalación paso a paso y uso
+└── Guia_Instalacion_Calentador.pdf/.docx  Guía corta para instalarlo en otra casa (firmware 2.4.0)
 ```
 
 ## Conexiones
@@ -148,15 +165,16 @@ En *deep sleep* el radio Wi-Fi se apaga, así que el ESP32 ya no podría recibir
 
 | Ruta | Función |
 |---|---|
-| `/data` | Lecturas: `adc`, `voltage`, `level`, `levelRaw`, `temperatureC`, `temperatureRaw` (sin ajuste), `state`, `awakeRemaining`, `uptime` |
+| `/data` | Lecturas: `adc`, `voltage`, `level`, `levelRaw`, `temperatureC`, `temperatureRaw` (sin ajuste), `state`, `awakeRemaining`, `simulacion`, `uptime` |
 | `/data?pasivo=1` | Igual, pero **no cuenta como actividad** (no despierta al ESP32). La usa el puente Tuya |
-| `/status` | Firmware, estado, modo de reposo (`sleepMode`), SSID, IP, MAC, gateway, máscara, nombre mDNS (`mdns`), RSSI, calibración, `tempOffset`, `alexaConfigured`, `alexaConnected`, `uptime` |
+| `/status` | Firmware, estado, modo de reposo (`sleepMode`), SSID, IP, MAC, gateway, máscara, nombre mDNS (`mdns`), RSSI, calibración, `tempOffset`, `alexaConfigured`, `alexaConnected`, `simulacion`, `uptime` |
 | `/wake?min=5` | Despierta y mantiene activo N minutos (máximo 60) |
 | `/sleep` | Reposo inmediato |
 | `/calibrate?point=empty\|full\|default` | Guarda el ADC actual como vacío o lleno, o restaura los valores por defecto (3400 / 2449). Se guarda en NVS. |
 | `/calibrate?point=temp&ref=55` | Ajusta la temperatura para que marque 55 °C (máximo ±15 °C de corrección). Se guarda en NVS |
 | `/calibrate?point=tempreset` | Quita el ajuste de temperatura |
 | `/resetwifi` | Borra la red guardada y reinicia en modo configuración |
+| `/simular?on=1\|0` | Activa o apaga el modo simulación (lecturas de prueba sin sensores). Se guarda en NVS. Sin `on`, solo responde si está activo |
 | `/alexa/status` | Estado de Alexa (las claves se muestran recortadas) |
 | `/alexa/save` (POST) | Guarda las claves de Sinric Pro y reinicia |
 | `/alexa/clear` (POST) | Borra las claves de Sinric Pro y reinicia |
@@ -202,7 +220,7 @@ Se abren desde un navegador **en la misma red** que el ESP32, en `http://<IP del
    - **WebSockets** (Markus Sattler), 2.4 o mayor
 
 **Cargar:**
-1. Abre `SolarTankMonitor_v2_4_0/SolarTankMonitor_v2_4_0.ino`. Deben aparecer tres pestañas: el `.ino`, `Calentador.h` y `paginas_web.h`. La carpeta y el `.ino` deben llamarse igual.
+1. Abre `SolarTankMonitor_v2_4_1/SolarTankMonitor_v2_4_1.ino`. Deben aparecer tres pestañas: el `.ino`, `Calentador.h` y `paginas_web.h`. La carpeta y el `.ino` deben llamarse igual.
 2. Elige la placa **ESP32 Dev Module**.
 3. En *Herramientas > Partition Scheme* elige **Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)**. Con el esquema por defecto aparece "text section exceeds available space": con Alexa el programa ocupa ~1.35 MB (68 % con Minimal SPIFFS). Cambiar el esquema no borra la calibración ni la red guardada.
 4. Elige el puerto **COMx** y presiona **Subir**. Si se queda en "Connecting…", mantén presionado **BOOT**.
@@ -223,6 +241,15 @@ Se abren desde un navegador **en la misma red** que el ESP32, en `http://<IP del
 - **Energía:** "Dormir ahora" muestra en el Monitor serie `[ENERGIA] REPOSO SEGURO`. Al abrir cualquier página aparece `Peticion HTTP recibida -> despertando`.
 - **Calibración:** con el tanque vacío presiona "Guardar VACÍO"; con el tanque lleno, "Guardar LLENO".
 - **CSV:** "Descargar CSV" genera un archivo que abre en Excel.
+
+### 6.1 Modo simulación
+
+Sirve para probar la web, la app, los widgets y Alexa con un ESP32 que no tiene los sensores conectados.
+
+1. Carga el firmware 2.4.1 y abre `http://<IP del ESP32>/simular?on=1`. Responde `{"ok":true,"simulacion":true}`.
+2. Desde ese momento el nivel va de 20 a 80 % (un ciclo cada 10 min) y la temperatura de 40 a 50 °C (un ciclo cada 6 min). El nivel usa la calibración guardada, así que el ADC y el voltaje de `/data` también cambian.
+3. `/data` y `/status` dicen `"simulacion":true`, y el Monitor serie lo avisa al encender. **Queda guardado aunque se reinicie**.
+4. Para regresar a los sensores reales: `http://<IP del ESP32>/simular?on=0`.
 
 ## 7. App (RAD Studio, Multi-Device Application)
 
@@ -249,7 +276,7 @@ Se abren desde un navegador **en la misma red** que el ESP32, en `http://<IP del
 - **Manifiesto:** `app/AndroidManifest.template.xml` incluye `android:usesCleartextTraffic="true"`. Android bloquea HTTP sin cifrar por defecto, así que sin esto la app no se conecta al ESP32. Si se borra el template, hay que volver a agregarlo.
 - **Instalar en el celular:** selecciona *Android 64-bit* y el dispositivo, y presiona **Ctrl+Shift+F9**.
   - En Xiaomi/Redmi hay que activar "Instalar vía USB" y aceptar el aviso a tiempo.
-  - También se puede instalar a mano el APK de `app\MonitorCalentador\bin\MonitorCalentador.apk` (o el `Monitor tanque solar.apk` de la raíz del repositorio).
+  - También se puede instalar a mano el APK de `app\MonitorCalentador\bin\MonitorCalentador.apk` (o el `Calentador solar.apk` de la raíz del repositorio).
 - `calentador.local` (mDNS) no funciona en todos los teléfonos. Usa la IP.
 
 ### Widget de Android
@@ -278,6 +305,16 @@ Para recompilar el `.jar` después de cambiar el `.java` (desde `app/widget`, co
 javac --release 8 -cp "<SDK>\platforms\android-35\android.jar" -d build src\com\ittj\monitorcalentador\widget\NivelWidget.java
 jar cf monitorcalentador-widget.jar -C build .
 ```
+
+### Widget de escritorio para Windows
+
+Es una **app aparte** de la app Delphi (`widget-windows/CalentadorEscritorio/`, C# con WPF). La app Delphi ya no trae widget.
+
+- **Ventanita** sin bordes, siempre encima de las demás: nivel (con los mismos colores que el widget de Android), temperatura, barra de nivel y hora de la última lectura. Se mueve arrastrándola; **↻** lee en ese momento y **×** la oculta.
+- **Ícono en la bandeja** (puede quedar dentro de la flechita **^**): clic para mostrar u ocultar la ventanita; al pasar el mouse muestra el nivel y la temperatura. Con clic derecho: *Actualizar ahora*, *ESP32: … (cambiar)*, *Regresar a la esquina*, *Iniciar con Windows* y *Salir*.
+- **Consultas:** `/data` cada 15 s, **solo mientras la ventanita está visible**, para que el ESP32 pueda entrar en reposo.
+- **Dirección del ESP32:** la primera vez toma la IP guardada por la app Delphi (`Documentos\monitor_calentador.ini`); después se cambia desde el menú de la bandeja. Sus ajustes quedan en `%APPDATA%\CalentadorSolar\widget.json`.
+- **Compartirlo:** `dotnet publish` genera un solo `WidgetCalentador.exe` (unos 75 MB) que funciona en otra computadora sin instalar nada. El comando está en `widget-windows/README.md`.
 
 ## 8. Alexa (Sinric Pro)
 
@@ -347,7 +384,7 @@ El plan gratuito permite **3 capacidades por plantilla**, justo las que usa el c
 
 ### 8.4 Conectar el ESP32
 
-1. Carga el firmware 2.4.0 (sección 5).
+1. Carga el firmware 2.4.1 (sección 5).
 2. Desde una computadora o celular en la misma red, abre `http://calentador.local/alexa` (o `http://<IP>/alexa`).
 3. Escribe el **APP KEY**, el **APP SECRET**, el **Device ID del dispositivo Calentador** y el **Device ID del sensor de nivel bajo**. Presiona **Guardar y reiniciar**.
 4. Espera unos 20 segundos y vuelve a abrir la página: el estado debe decir **CONECTADA**, y en "Última temperatura" y "Último nivel" deben aparecer valores.
@@ -399,6 +436,8 @@ El plan gratuito permite **3 capacidades por plantilla**, justo las que usa el c
 | Alexa dice un dato viejo | Normal hasta 5 minutos en temperatura; revisar "Última temperatura" en `/alexa` |
 | "pon el tiempo despierto..." no hace nada | Que el segundo Range se llame exactamente `Tiempo despierto` y **no** sea No controlable |
 | Sinric no deja agregar más capacidades | El plan gratuito permite 3 por plantilla: deja solo las de la tabla 8.2 |
+| Alexa dice la temperatura en grados Fahrenheit (por ejemplo 110 con 43 °C) | El ESP32 manda Celsius. En la app Alexa: **Dispositivos > Echo y Alexa >** el Echo **> Configuración > Unidades de medida > Temperatura: Celsius**, en cada Echo |
+| Alexa dice un nivel que no cuadra (por ejemplo siempre 1 %) | Los dos Range de la plantilla quedaron en orden inverso: el primero debe ser **Nivel** y el segundo **Tiempo despierto** (tabla 8.2). Comparar con `lastLevel` en `/alexa/status` |
 
 ## 9. Puente Tuya (Smart Life) (en pausa)
 
