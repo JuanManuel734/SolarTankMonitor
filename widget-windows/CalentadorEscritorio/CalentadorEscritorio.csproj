@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Widget de escritorio del calentador solar: app aparte de la app Delphi.
+    Ventanita siempre visible + ícono en la bandeja del sistema.
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>CalentadorEscritorio</RootNamespace>
+    <AssemblyName>WidgetCalentador</AssemblyName>
+    <ApplicationIcon>Calentador.ico</ApplicationIcon>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Product>Calentador solar (widget)</Product>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\CalentadorWidget\DatosWidget.cs" Link="DatosWidget.cs" />
+    <Resource Include="Calentador.ico" />
+  </ItemGroup>
+
+</Project>

@@ -1,3 +1,23 @@
+# Widgets de Windows
+
+Hay dos, los dos aparte de la app Delphi:
+
+- **CalentadorEscritorio** (`WidgetCalentador.exe`): ventanita siempre visible con ícono en la bandeja del sistema. Es el que se comparte.
+- **CalentadorWidget**: widget para el panel de Widgets de Windows 11 (en proceso).
+
+## Widget de escritorio con ícono en la bandeja (CalentadorEscritorio)
+
+- Muestra nivel (con los colores del widget de Android), temperatura, barra y hora de la última lectura.
+- Arrastrar para moverla. **↻** lee ahora. **×** la oculta; sigue en la bandeja.
+- Ícono en la bandeja: clic para mostrar u ocultar. Con clic derecho: Actualizar ahora, cambiar el ESP32, Regresar a la esquina, Iniciar con Windows y Salir. Al pasar el mouse muestra nivel y temperatura.
+- Solo consulta `/data` (cada 15 s) mientras la ventanita está visible, para que el ESP32 pueda dormir.
+- La primera vez toma la IP que se escribió en la app Delphi (`Documentos\monitor_calentador.ini`). Guarda sus ajustes en `%APPDATA%\CalentadorSolar\widget.json`.
+- Para compartirlo en un solo `.exe` que no necesita instalar .NET:
+
+  ```powershell
+  dotnet publish CalentadorEscritorio -c Release -p:Platform=x64 -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publicado
+  ```
+
 # Widget de Windows 11 (panel de Widgets)
 
 Proveedor de widgets en C# (.NET 10 + Windows App SDK 1.8) que pone el **Calentador solar** en el panel de Widgets de Windows 11 (Win+W). Es un programa aparte; la app Delphi no cambia.

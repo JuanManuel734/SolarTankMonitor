@@ -8,8 +8,7 @@
         <AppType>Application</AppType>
         <FrameworkType>FMX</FrameworkType>
         <ProjectVersion>20.3</ProjectVersion>
-        <Platform Condition="'$(Platform)'==''">Win32</Platform>
-        <ProjectName Condition="'$(ProjectName)'==''">MonitorCalentador</ProjectName>
+        <Platform Condition="'$(Platform)'==''">Android64</Platform>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
         <Base>true</Base>
@@ -167,7 +166,6 @@
         <DCCReference Include="uPrincipal.pas">
             <Form>frmPrincipal</Form>
         </DCCReference>
-        <DCCReference Include="uWidgetWin.pas"/>
         <JavaReference Include="widget\monitorcalentador-widget.jar">
             <Disabled/>
             <ContainerId>ClassesdexFile64</ContainerId>

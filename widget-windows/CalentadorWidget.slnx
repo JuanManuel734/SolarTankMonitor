@@ -5,6 +5,9 @@
   <Project Path="VistaPrevia/VistaPrevia.csproj">
     <Platform Project="x64" />
   </Project>
+  <Project Path="CalentadorEscritorio/CalentadorEscritorio.csproj">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="CalentadorWidget/CalentadorWidget.csproj">
     <Platform Project="x64" />
   </Project>
