@@ -29,3 +29,6 @@ bin/
 obj/
 .vs/
 *.user
+
+# Recurso precompilado del ícono del widget de RAD (brcc32 no acepta íconos PNG)
+!Carpeta widget Windows/IconoWidget.res
